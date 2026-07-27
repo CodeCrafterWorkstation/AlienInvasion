@@ -165,17 +165,16 @@
     const keys = { w: false, a: false, s: false, d: false };
     const bullets = [];
     let enemyOrb = null;
+    let ufoPrototype = null;
     let orbSpeed = 1.8;
     let orbTime = 0;
 
-    // UI Elemente Referenzen
     const hudEl = document.getElementById('hud');
     const crosshairEl = document.getElementById('crosshair');
     const hitmarkerEl = document.getElementById('hitmarker');
     const wep1El = document.getElementById('wep1');
     const wep2El = document.getElementById('wep2');
 
-    // --- AUDIO SYSTEM & 3D POSITIONAL NODES ---
     let audioCtx = null;
     let masterReverb = null;
     let enemyPanner = null;
@@ -192,7 +191,6 @@
     let engineBassOsc = null;
     let engineBassGain = null;
 
-    // --- 1. CORE SETUP ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x000002);
 
@@ -214,7 +212,6 @@
     dirLight2.position.set(-100, -50, -100);
     scene.add(dirLight2);
 
-    // --- 2. CUBEMAP ---
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     pmremGenerator.compileCubemapShader();
     const envScene = new THREE.Scene();
@@ -223,14 +220,12 @@
     const envLight2 = new THREE.PointLight(0xff00aa, 50, 500); envLight2.position.set(0, -100, 0); envScene.add(envLight2);
     const envCubeMap = pmremGenerator.fromScene(envScene).texture;
 
-    // --- 3. POST-PROCESSING ---
     const renderScene = new THREE.RenderPass(scene, camera);
     const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.3, 0.4, 0.05);
     const composer = new THREE.EffectComposer(renderer);
     composer.addPass(renderScene);
     composer.addPass(bloomPass);
 
-    // --- 4. UMWELT & WELTRAUM-HINTERGRUND ---
     scene.add(new THREE.GridHelper(600, 120, 0x004488, 0x001122));
 
     function createStarfield() {
@@ -277,7 +272,6 @@
     moonMesh.position.set(500, 400, -1000);
     scene.add(moonMesh);
 
-    // --- 5. GEGNER (ENERGIESPHÄRE) ---
     function createEnemyOrb() {
         const group = new THREE.Group();
         const chromeMat = new THREE.MeshStandardMaterial({
@@ -290,6 +284,36 @@
     }
     enemyOrb = createEnemyOrb();
 
+    // NEU: UFO / Fliegende Untertasse Prototyp (friedlich, chillig im Hintergrund)
+    function createUfoPrototype() {
+        const group = new THREE.Group();
+        const ufoMat = new THREE.MeshStandardMaterial({ color: 0x888899, metalness: 0.9, roughness: 0.2, envMap: envCubeMap });
+        
+        // Untertassen-Körper (Cylinder / Disc)
+        const saucer = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 1.2, 32), ufoMat);
+        group.add(saucer);
+
+        // Glas-Kuppel oben
+        const domeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.6 });
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
+        dome.position.y = 0.6;
+        group.add(dome);
+
+        // Neon-Ring Unterseite
+        const ring = new THREE.Mesh(
+            new THREE.RingGeometry(6.2, 6.8, 32),
+            new THREE.MeshBasicMaterial({ color: 0xff00aa, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = -0.6;
+        group.add(ring);
+
+        group.position.set(120, 80, -150);
+        scene.add(group);
+        return group;
+    }
+    ufoPrototype = createUfoPrototype();
+
     function respawnOrb() {
         const angle = Math.random() * Math.PI * 2;
         const distance = 200 + Math.random() * 80;
@@ -300,7 +324,6 @@
     }
     respawnOrb();
 
-    // --- 6. PANZERMODELL & ANIMIERTE KETTEN ---
     function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15) {
         const group = new THREE.Group();
         group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: fillColor, transparent: true, opacity: 0.9 })));
@@ -313,7 +336,6 @@
     const hull = createGlowComponent(new THREE.BoxGeometry(3.6, 1.2, 6.2), 0x00f0ff);
     hull.position.y = 0.6; gepardGroup.add(hull);
 
-    // Ketten mit eigener Geometrie für UV-Scroll-Animation
     const trackGeo = new THREE.BoxGeometry(0.85, 1.0, 6.4);
     trackGeo.computeBoundingBox();
     
@@ -379,13 +401,11 @@
     playerAvatar.visible = false;
     scene.add(playerAvatar);
 
-    // --- 7. AUDIO SYSTEM MIT REVERB & 3D POSITIONAL NODES ---
     function initContinuousAudio() {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
         const now = audioCtx.currentTime;
 
-        // ConvolverNode für Hall / Reverb
         masterReverb = audioCtx.createConvolver();
         const rate = audioCtx.sampleRate;
         const length = rate * 1.5;
@@ -404,7 +424,6 @@
         masterReverb.connect(reverbGain);
         reverbGain.connect(audioCtx.destination);
 
-        // A. Gegnersphäre 3D Positioneller Sound
         enemyPanner = audioCtx.createPanner();
         enemyPanner.panningModel = 'HRTF';
         enemyPanner.distanceModel = 'inverse';
@@ -429,7 +448,6 @@
         enemyPanner.connect(masterReverb);
         enemyAudioOsc.start();
 
-        // B. Turret Servo-Surren
         turretServoOsc = audioCtx.createOscillator();
         turretServoOsc.type = 'sawtooth';
         turretServoOsc.frequency.setValueAtTime(95, now);
@@ -447,7 +465,6 @@
         turretServoGain.connect(audioCtx.destination);
         turretServoOsc.start();
 
-        // C. Ketten-Rattern
         const bufSize = audioCtx.sampleRate * 2;
         const noiseBuffer = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
         const output = noiseBuffer.getChannelData(0);
@@ -471,7 +488,6 @@
         trackRattleGain.connect(audioCtx.destination);
         trackRattleNode.start();
 
-        // D. Schwerer Diesel-Subbass
         engineBassOsc = audioCtx.createOscillator();
         engineBassOsc.type = 'triangle';
         engineBassOsc.frequency.setValueAtTime(45, now);
@@ -531,7 +547,6 @@
         enemyPanner.positionZ.setTargetAtTime(pos.z, audioCtx.currentTime, 0.1);
     }
 
-    // --- 8. HELPER ---
     function ejectShell() {
         const shellGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
         const shellMat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
@@ -567,7 +582,6 @@
         setTimeout(() => { hitmarkerEl.style.opacity = '0'; }, 50);
     }
 
-    // --- 9. INPUT & STEUERUNG ---
     function toggleTankEntry() {
         if (isInsideTank) {
             const offset = new THREE.Vector3(-3.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), gepardGroup.rotation.y);
@@ -590,7 +604,7 @@
         if (!isInsideTank) return;
         const now = performance.now();
 
-        if (activeWeapon === 1) { // FLAK
+        if (activeWeapon === 1) { 
             if (now - lastShootTime < 220) return;
             lastShootTime = now;
 
@@ -611,7 +625,7 @@
                 bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(bulletSpeed), life: 100 });
             });
 
-        } else { // MG42
+        } else { 
             if (now - lastShootTime < 46) return;
             lastShootTime = now;
             shotCount++;
@@ -699,7 +713,6 @@
     window.addEventListener('mousedown', (e) => { if (isPointerLocked && e.button === 0) isMouseDown = true; });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) isMouseDown = false; });
 
-    // --- 10. ANIMATION LOOP ---
     const baseCamOffset = new THREE.Vector3(0, 4.5, 12);
     const raycaster = new THREE.Raycaster();
     let currentTiltX = 0, currentTiltZ = 0;
@@ -711,6 +724,12 @@
         if (isMouseDown && isPointerLocked) shoot();
 
         planetGroup.rotation.y += 0.001;
+
+        // UFO-Animation (sanftes Schweben und Drehen)
+        if (ufoPrototype) {
+            ufoPrototype.position.y = 80 + Math.sin(Date.now() * 0.002) * 5;
+            ufoPrototype.rotation.y += 0.01;
+        }
 
         mgMuzzleLight.intensity *= 0.6;
         mgHeat = Math.max(0, mgHeat - 0.008);
@@ -735,14 +754,10 @@
 
             tankSpeedDelta = Math.abs(speed);
 
-            // --- KETTEN-ANIMATION (UV-OFFSET / GEOMETRY SCROLLING) ---
             trackOffset += speed * 0.2;
-            const posAttr = trackGeo.attributes.position;
-            // Wir modifizieren den X/Z oder Y-Offset minimal im Loop oder nutzen Skalierung/Matrix-Animation
             leftTrackMesh.position.y = 0.5 + Math.sin(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
             rightTrackMesh.position.y = 0.5 + Math.cos(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
 
-            // --- CHASSIS-TILT (FEDERUNG & NEIGUNG) ---
             const targetTiltX = -accelerationDelta * 1.5 + Math.sin(Date.now() * 0.015) * 0.02 * tankSpeedDelta;
             const targetTiltZ = -turnVelocity * 0.8;
             currentTiltX = THREE.MathUtils.lerp(currentTiltX, targetTiltX, 0.15);
@@ -809,7 +824,6 @@
             camera.lookAt(lookTarget);
         }
 
-        // --- DYNAMISCHES AUDIO & 3D LISTENER UPDATE ---
         if (audioCtx) {
             if (audioCtx.listener.positionX) {
                 audioCtx.listener.positionX.setValueAtTime(camera.position.x, audioCtx.currentTime);
@@ -840,7 +854,6 @@
             engineBassGain.gain.setTargetAtTime(0.05, audioCtx.currentTime, 0.1);
         }
 
-        // --- FADENKREUZ ---
         if (isInsideTank) {
             const activePivot = activeWeapon === 1 ? barrelPivot : mgPivot;
             const gunOrigin = new THREE.Vector3(0, 0, -4.0).applyMatrix4(activePivot.matrixWorld);
@@ -951,6 +964,5 @@
         composer.setSize(window.innerWidth, window.innerHeight); 
     });
 </script>
-
 </body>
 </html>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D Flakpanzer Gepard - Ultimatives Immersion Update</title>
+    <title>3D Flakpanzer Gepard - Immersion Update</title>
     <style>
         body {
             margin: 0;
@@ -66,22 +66,21 @@
         #hud::before { top: 29px; left: -10px; width: 80px; height: 2px; }
         #hud::after { top: -10px; left: 29px; width: 2px; height: 80px; }
 
+        /* Dynamisches Fadenkreuz mit Recoil-Offset */
         #crosshair {
             position: absolute;
-            width: 10px;
-            height: 10px;
+            width: 40px;
+            height: 40px;
             pointer-events: none;
             transform: translate(-50%, -50%);
             z-index: 15;
+            transition: none;
         }
-        #crosshair::before, #crosshair::after {
-            content: '';
-            position: absolute;
-            background: rgba(0, 240, 255, 0.8);
-            box-shadow: 0 0 5px rgba(0, 240, 255, 0.8);
+        #crosshair svg {
+            width: 100%;
+            height: 100%;
+            filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.5));
         }
-        #crosshair::before { top: 4px; left: -4px; width: 18px; height: 2px; }
-        #crosshair::after { top: -4px; left: 4px; width: 2px; height: 18px; }
 
         #hitmarker {
             position: absolute;
@@ -105,864 +104,1056 @@
         #hitmarker::after {
             top: 9px; left: -2px; width: 24px; height: 2px; transform: rotate(-45deg);
         }
+
+        /* Lock-Quality-Balken */
+        #lock-bar-wrap {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 200px;
+            height: 4px;
+            background: rgba(255,255,255,0.06);
+            border-radius: 4px;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 12;
+            opacity: 0.7;
+        }
+        #lock-bar {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #f06050, #f0b060, #30d060);
+            border-radius: 4px;
+            transition: width 0.08s;
+        }
+        #recoil-indicator {
+            position: absolute;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00f0ff;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 12;
+            text-shadow: 0 0 8px #00f0ff;
+            opacity: 0.6;
+        }
     </style>
 </head>
 <body>
-    <div id="info">KLICKEN ZUM AKTIVIEREN | WASD: Fahren & Chassis-Tilt | MAUS: Turm & Servo-Surren | C: KAMERA | 1/2: WAFFE | F: EIN-/AUSSTEIGEN</div>
-
-<div id="weapon-ui">
-    WAFFE:<br>
-    <span id="wep1" class="active-weapon">[1] 35mm FLAK</span><br>
-    <span id="wep2">[2] MG42 (HIGH RPM + BASS)</span>
-</div>
-
-<div id="crosshair"></div>
-<div id="hud"></div>
-<div id="hitmarker"></div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-
-<script>
-    const CONFIG = {
-        mouseSensitivity: 0.0025,
-        acceleration: 0.018,
-        maxSpeed: 0.35,
-        friction: 0.93,
-        turnSpeed: 0.035,
-        turretInertia: 0.12,
-        mgInertia: 0.22
-    };
-
-    let targetYaw = 0, targetPitch = 0;             
-    let targetMgYaw = 0, targetMgPitch = 0;          
-
-    let currentYaw = 0, currentPitch = 0;
-    let currentMgYaw = 0, currentMgPitch = 0;
-    
-    let speed = 0, turnVelocity = 0, shakeIntensity = 0;
-    let recoil = 0;
-    let isPointerLocked = false;
-    let isFPSMode = false;
-    let activeWeapon = 1; 
-    let isMouseDown = false;
-    let lastShootTime = 0;
-    let shotCount = 0;
-
-    let isInsideTank = true;
-    let playerPos = new THREE.Vector3(0, 0, 0);
-    let playerYaw = 0;
-
-    let mgHeat = 0; 
-    const shells = []; 
-    const hitSparks = []; 
-
-    const keys = { w: false, a: false, s: false, d: false };
-    const bullets = [];
-    let enemyOrb = null;
-    let ufoPrototype = null;
-    let orbSpeed = 1.8;
-    let orbTime = 0;
-
-    const hudEl = document.getElementById('hud');
-    const crosshairEl = document.getElementById('crosshair');
-    const hitmarkerEl = document.getElementById('hitmarker');
-    const wep1El = document.getElementById('wep1');
-    const wep2El = document.getElementById('wep2');
-
-    let audioCtx = null;
-    let masterReverb = null;
-    let enemyPanner = null;
-    let enemyAudioOsc = null;
-    let enemyAudioGain = null;
-
-    let turretServoOsc = null;
-    let turretServoGain = null;
-    let turretServoFilter = null;
-
-    let trackRattleNode = null;
-    let trackRattleGain = null;
-
-    let engineBassOsc = null;
-    let engineBassGain = null;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000002);
-
-    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 4000);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.toneMapping = THREE.ReinhardToneMapping;
-    document.body.appendChild(renderer.domElement);
-
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-    scene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0x00f0ff, 2.5);
-    dirLight.position.set(100, 200, 100);
-    scene.add(dirLight);
-
-    const dirLight2 = new THREE.DirectionalLight(0xff00aa, 1.5);
-    dirLight2.position.set(-100, -50, -100);
-    scene.add(dirLight2);
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    pmremGenerator.compileCubemapShader();
-    const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x050515);
-    const envLight1 = new THREE.PointLight(0x00ffff, 50, 500); envLight1.position.set(0, 100, 0); envScene.add(envLight1);
-    const envLight2 = new THREE.PointLight(0xff00aa, 50, 500); envLight2.position.set(0, -100, 0); envScene.add(envLight2);
-    const envCubeMap = pmremGenerator.fromScene(envScene).texture;
-
-    const renderScene = new THREE.RenderPass(scene, camera);
-    const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.3, 0.4, 0.05);
-    const composer = new THREE.EffectComposer(renderer);
-    composer.addPass(renderScene);
-    composer.addPass(bloomPass);
-
-    scene.add(new THREE.GridHelper(600, 120, 0x004488, 0x001122));
-
-    function createStarfield() {
-        const starCount = 3000;
-        const geo = new THREE.BufferGeometry();
-        const pos = new Float32Array(starCount * 3);
-        const cols = new Float32Array(starCount * 3);
-        for (let i = 0; i < starCount; i++) {
-            const radius = 1000 + Math.random() * 800;
-            const theta = Math.random() * Math.PI * 2;
-            const phi = Math.acos(Math.random() * 0.9);
-            pos[i*3] = radius * Math.sin(phi) * Math.cos(theta);
-            pos[i*3+1] = Math.max(80, radius * Math.cos(phi));
-            pos[i*3+2] = radius * Math.sin(phi) * Math.sin(theta);
-            cols[i*3] = Math.random()*0.3+0.7; cols[i*3+1] = Math.random()*0.3+0.7; cols[i*3+2] = 1.0;
-        }
-        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-        scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
-    }
-    createStarfield();
-
-    const planetGroup = new THREE.Group();
-    planetGroup.position.set(-400, 300, -900);
-    
-    const planetMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(120, 32, 32),
-        new THREE.MeshStandardMaterial({ color: 0x0044aa, roughness: 0.8, emissive: 0x001133 })
-    );
-    planetGroup.add(planetMesh);
-
-    const ringMesh = new THREE.Mesh(
-        new THREE.RingGeometry(150, 240, 64),
-        new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.4 })
-    );
-    ringMesh.rotation.x = Math.PI / 3;
-    planetGroup.add(ringMesh);
-    scene.add(planetGroup);
-
-    const moonMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(45, 32, 32),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    moonMesh.position.set(500, 400, -1000);
-    scene.add(moonMesh);
-
-    function createEnemyOrb() {
-        const group = new THREE.Group();
-        const chromeMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff, metalness: 1.0, roughness: 0.05, envMap: envCubeMap, envMapIntensity: 2.5
-        });
-        group.add(new THREE.Mesh(new THREE.SphereGeometry(2.5, 32, 32), chromeMat));
-        group.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(3.1, 2)), new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.5 })));
-        scene.add(group);
-        return group;
-    }
-    enemyOrb = createEnemyOrb();
-
-    // NEU: UFO / Fliegende Untertasse Prototyp (friedlich, chillig im Hintergrund)
-    function createUfoPrototype() {
-        const group = new THREE.Group();
-        const ufoMat = new THREE.MeshStandardMaterial({ color: 0x888899, metalness: 0.9, roughness: 0.2, envMap: envCubeMap });
-        
-        // Untertassen-Körper (Cylinder / Disc)
-        const saucer = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 1.2, 32), ufoMat);
-        group.add(saucer);
-
-        // Glas-Kuppel oben
-        const domeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.6 });
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
-        dome.position.y = 0.6;
-        group.add(dome);
-
-        // Neon-Ring Unterseite
-        const ring = new THREE.Mesh(
-            new THREE.RingGeometry(6.2, 6.8, 32),
-            new THREE.MeshBasicMaterial({ color: 0xff00aa, side: THREE.DoubleSide })
-        );
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = -0.6;
-        group.add(ring);
-
-        group.position.set(120, 80, -150);
-        scene.add(group);
-        return group;
-    }
-    ufoPrototype = createUfoPrototype();
-
-    function respawnOrb() {
-        const angle = Math.random() * Math.PI * 2;
-        const distance = 200 + Math.random() * 80;
-        enemyOrb.position.x = Math.cos(angle) * distance;
-        enemyOrb.position.z = Math.sin(angle) * distance;
-        enemyOrb.position.y = 20 + Math.random() * 30;
-        orbTime = 0;
-    }
-    respawnOrb();
-
-    function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15) {
-        const group = new THREE.Group();
-        group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: fillColor, transparent: true, opacity: 0.9 })));
-        group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: lineColor, linewidth: 2.2 })));
-        return group;
-    }
-
-    const gepardGroup = new THREE.Group(); scene.add(gepardGroup);
-    
-    const hull = createGlowComponent(new THREE.BoxGeometry(3.6, 1.2, 6.2), 0x00f0ff);
-    hull.position.y = 0.6; gepardGroup.add(hull);
-
-    const trackGeo = new THREE.BoxGeometry(0.85, 1.0, 6.4);
-    trackGeo.computeBoundingBox();
-    
-    const leftTrackMesh = new THREE.Mesh(
-        trackGeo,
-        new THREE.MeshBasicMaterial({ color: 0x020a15, wireframe: true })
-    );
-    leftTrackMesh.position.set(-2.0, 0.5, 0);
-    gepardGroup.add(leftTrackMesh);
-
-    const rightTrackMesh = new THREE.Mesh(
-        trackGeo.clone(),
-        new THREE.MeshBasicMaterial({ color: 0x020a15, wireframe: true })
-    );
-    rightTrackMesh.position.set(2.0, 0.5, 0);
-    gepardGroup.add(rightTrackMesh);
-
-    const tankTurret = new THREE.Group(); 
-    tankTurret.position.set(0, 1.3, 0.3); gepardGroup.add(tankTurret);
-    const turretBody = createGlowComponent(new THREE.BoxGeometry(2.7, 1.1, 3.4), 0x00f0ff);
-    turretBody.position.y = 0.55; tankTurret.add(turretBody);
-
-    const barrelPivot = new THREE.Group();
-    barrelPivot.position.set(0, 0.6, -1.0); tankTurret.add(barrelPivot);
-
-    const gunGeo = new THREE.CylinderGeometry(0.12, 0.12, 5.0, 12);
-    const leftGun = createGlowComponent(gunGeo, 0x00ffff);
-    leftGun.rotation.x = Math.PI / 2; leftGun.position.set(-1.4, 0.1, -2.0); barrelPivot.add(leftGun);
-    const rightGun = createGlowComponent(gunGeo, 0x00ffff);
-    rightGun.rotation.x = Math.PI / 2; rightGun.position.set(1.4, 0.1, -2.0); barrelPivot.add(rightGun);
-
-    const mgBaseGroup = new THREE.Group();
-    mgBaseGroup.position.set(0, 2.5, 0.3);
-    gepardGroup.add(mgBaseGroup);
-
-    const mgPivot = new THREE.Group();
-    mgBaseGroup.add(mgPivot);
-
-    const mgBody = createGlowComponent(new THREE.BoxGeometry(0.25, 0.25, 1.0), 0xff00aa);
-    mgPivot.add(mgBody);
-
-    const mgBarrelMat = new THREE.MeshBasicMaterial({ color: 0xff00aa });
-    const mgBarrelMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 8), mgBarrelMat);
-    mgBarrelMesh.rotation.x = Math.PI / 2; 
-    mgBarrelMesh.position.set(0, 0, -0.9); 
-    mgPivot.add(mgBarrelMesh);
-
-    const mgMuzzleLight = new THREE.PointLight(0xff00aa, 0, 15);
-    mgMuzzleLight.position.set(0, 0, -1.8);
-    mgPivot.add(mgMuzzleLight);
-
-    function createFlashTex() {
-        const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d');
-        const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-        g.addColorStop(0.0, 'rgba(255, 255, 255, 1)'); g.addColorStop(0.3, 'rgba(0, 240, 255, 1)'); g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
-    }
-    const flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: createFlashTex(), color: 0x00ffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending }));
-    flashSprite.scale.set(4, 4, 1); flashSprite.position.set(0, 0, -4.5); barrelPivot.add(flashSprite);
-
-    const playerAvatar = createGlowComponent(new THREE.BoxGeometry(0.6, 1.8, 0.6), 0xff00aa, 0x110022);
-    playerAvatar.position.y = 0.9;
-    playerAvatar.visible = false;
-    scene.add(playerAvatar);
-
-    function initContinuousAudio() {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const now = audioCtx.currentTime;
-
-        masterReverb = audioCtx.createConvolver();
-        const rate = audioCtx.sampleRate;
-        const length = rate * 1.5;
-        const impulse = audioCtx.createBuffer(2, length, rate);
-        const left = impulse.getChannelData(0);
-        const right = impulse.getChannelData(1);
-        for (let i = 0; i < length; i++) {
-            const decay = Math.exp(-i / (rate * 0.3));
-            left[i] = (Math.random() * 2 - 1) * decay;
-            right[i] = (Math.random() * 2 - 1) * decay;
-        }
-        masterReverb.buffer = impulse;
-
-        const reverbGain = audioCtx.createGain();
-        reverbGain.gain.setValueAtTime(0.4, now);
-        masterReverb.connect(reverbGain);
-        reverbGain.connect(audioCtx.destination);
-
-        enemyPanner = audioCtx.createPanner();
-        enemyPanner.panningModel = 'HRTF';
-        enemyPanner.distanceModel = 'inverse';
-        enemyPanner.refDistance = 10;
-        enemyPanner.maxDistance = 1000;
-        enemyPanner.rolloffFactor = 1;
-
-        enemyAudioOsc = audioCtx.createOscillator();
-        enemyAudioOsc.type = 'sawtooth';
-        enemyAudioOsc.frequency.setValueAtTime(70, now);
-
-        const enemyFilter = audioCtx.createBiquadFilter();
-        enemyFilter.type = 'lowpass';
-        enemyFilter.frequency.setValueAtTime(300, now);
-
-        enemyAudioGain = audioCtx.createGain();
-        enemyAudioGain.gain.setValueAtTime(0.2, now);
-
-        enemyAudioOsc.connect(enemyFilter);
-        enemyFilter.connect(enemyPanner);
-        enemyPanner.connect(audioCtx.destination);
-        enemyPanner.connect(masterReverb);
-        enemyAudioOsc.start();
-
-        turretServoOsc = audioCtx.createOscillator();
-        turretServoOsc.type = 'sawtooth';
-        turretServoOsc.frequency.setValueAtTime(95, now);
-
-        turretServoFilter = audioCtx.createBiquadFilter();
-        turretServoFilter.type = 'bandpass';
-        turretServoFilter.frequency.setValueAtTime(350, now);
-        turretServoFilter.Q.setValueAtTime(6.0, now);
-
-        turretServoGain = audioCtx.createGain();
-        turretServoGain.gain.setValueAtTime(0, now);
-
-        turretServoOsc.connect(turretServoFilter);
-        turretServoFilter.connect(turretServoGain);
-        turretServoGain.connect(audioCtx.destination);
-        turretServoOsc.start();
-
-        const bufSize = audioCtx.sampleRate * 2;
-        const noiseBuffer = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
-        const output = noiseBuffer.getChannelData(0);
-        for (let i = 0; i < bufSize; i++) {
-            output[i] = (Math.random() * 2 - 1) * Math.sin(i * 0.1);
-        }
-        trackRattleNode = audioCtx.createBufferSource();
-        trackRattleNode.buffer = noiseBuffer;
-        trackRattleNode.loop = true;
-
-        const trackFilter = audioCtx.createBiquadFilter();
-        trackFilter.type = 'bandpass';
-        trackFilter.frequency.setValueAtTime(800, now);
-        trackFilter.Q.setValueAtTime(3.0, now);
-
-        trackRattleGain = audioCtx.createGain();
-        trackRattleGain.gain.setValueAtTime(0, now);
-
-        trackRattleNode.connect(trackFilter);
-        trackFilter.connect(trackRattleGain);
-        trackRattleGain.connect(audioCtx.destination);
-        trackRattleNode.start();
-
-        engineBassOsc = audioCtx.createOscillator();
-        engineBassOsc.type = 'triangle';
-        engineBassOsc.frequency.setValueAtTime(45, now);
-
-        const engineFilter = audioCtx.createBiquadFilter();
-        engineFilter.type = 'lowpass';
-        engineFilter.frequency.setValueAtTime(120, now);
-
-        engineBassGain = audioCtx.createGain();
-        engineBassGain.gain.setValueAtTime(0.12, now);
-
-        engineBassOsc.connect(engineFilter);
-        engineFilter.connect(engineBassGain);
-        engineBassGain.connect(audioCtx.destination);
-        engineBassOsc.start();
-    }
-
-    function playShotSound(type) {
-        if (!audioCtx) initContinuousAudio();
-        const now = audioCtx.currentTime;
-
-        if (type === 'flak') {
-            const bass = audioCtx.createOscillator(); const bassG = audioCtx.createGain();
-            bass.type = 'sine'; bass.frequency.setValueAtTime(320, now); bass.frequency.exponentialRampToValueAtTime(15, now + 0.15);
-            bassG.gain.setValueAtTime(1.6, now); bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-            bass.connect(bassG); bassG.connect(audioCtx.destination); bassG.connect(masterReverb); bass.start(now); bass.stop(now + 0.4);
-
-            const noise = audioCtx.createBufferSource(); const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.5, audioCtx.sampleRate);
-            const data = buf.getChannelData(0); for (let i=0; i<buf.length; i++) data[i] = Math.random()*2-1;
-            noise.buffer = buf; const fil = audioCtx.createBiquadFilter(); fil.type = 'lowpass'; fil.frequency.setValueAtTime(1600, now); fil.frequency.exponentialRampToValueAtTime(110, now + 0.35);
-            const noiseG = audioCtx.createGain(); noiseG.gain.setValueAtTime(1.1, now); noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-            noise.connect(fil); fil.connect(noiseG); noiseG.connect(audioCtx.destination); noiseG.connect(masterReverb); noise.start(now); noise.stop(now + 0.5);
-        } else { 
-            const sub = audioCtx.createOscillator(); const subG = audioCtx.createGain();
-            sub.type = 'sine'; sub.frequency.setValueAtTime(150, now); sub.frequency.exponentialRampToValueAtTime(30, now + 0.03);
-            subG.gain.setValueAtTime(0.5, now); subG.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
-            sub.connect(subG); subG.connect(audioCtx.destination); subG.connect(masterReverb); sub.start(now); sub.stop(now + 0.03);
-
-            const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
-            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(850, now); osc.frequency.exponentialRampToValueAtTime(100, now + 0.04);
-            g.gain.setValueAtTime(0.6, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-            osc.connect(g); g.connect(audioCtx.destination); g.connect(masterReverb); osc.start(now); osc.stop(now + 0.045);
-
-            const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.04, audioCtx.sampleRate);
-            const noiseData = noiseBuf.getChannelData(0); for (let i = 0; i < noiseBuf.length; i++) noiseData[i] = Math.random() * 2 - 1;
-            const noiseSrc = audioCtx.createBufferSource(); noiseSrc.buffer = noiseBuf;
-            const filter = audioCtx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.setValueAtTime(1000, now);
-            const noiseG = audioCtx.createGain(); noiseG.gain.setValueAtTime(0.5, now); noiseG.gain.exponentialRampToValueAtTime(0.01, now + 0.04);
-            noiseSrc.connect(filter); filter.connect(noiseG); noiseG.connect(audioCtx.destination); noiseG.connect(masterReverb); noiseSrc.start(now);
-        }
-    }
-
-    function updateThreatSound(distance, pos) {
-        if (!audioCtx || !enemyPanner) return;
-        enemyPanner.positionX.setTargetAtTime(pos.x, audioCtx.currentTime, 0.1);
-        enemyPanner.positionY.setTargetAtTime(pos.y, audioCtx.currentTime, 0.1);
-        enemyPanner.positionZ.setTargetAtTime(pos.z, audioCtx.currentTime, 0.1);
-    }
-
-    function ejectShell() {
-        const shellGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
-        const shellMat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
-        const shell = new THREE.Mesh(shellGeo, shellMat);
-
-        const origin = new THREE.Vector3(0.2, 0, -0.3).applyMatrix4(mgPivot.matrixWorld);
-        shell.position.copy(origin);
-
-        const dirRight = new THREE.Vector3(1, 0.5, 0).applyQuaternion(mgPivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
-        const velocity = dirRight.multiplyScalar(0.15 + Math.random() * 0.1);
-        velocity.y += 0.05 + Math.random() * 0.05;
-
-        scene.add(shell);
-        shells.push({ mesh: shell, vel: velocity, rotVel: new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(0.2), life: 60 });
-    }
-
-    function createHitSparks(pos) {
-        triggerHitmarker();
-        for (let i = 0; i < 12; i++) {
-            const pGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
-            const pMat = new THREE.MeshBasicMaterial({ color: Math.random() > 0.5 ? 0xff00aa : 0x00ffff });
-            const spark = new THREE.Mesh(pGeo, pMat);
-            spark.position.copy(pos);
-
-            const vel = new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5);
-            scene.add(spark);
-            hitSparks.push({ mesh: spark, vel: vel, life: 20 });
-        }
-    }
-
-    function triggerHitmarker() {
-        hitmarkerEl.style.opacity = '1';
-        setTimeout(() => { hitmarkerEl.style.opacity = '0'; }, 50);
-    }
-
-    function toggleTankEntry() {
-        if (isInsideTank) {
-            const offset = new THREE.Vector3(-3.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), gepardGroup.rotation.y);
-            playerPos.copy(gepardGroup.position).add(offset);
-            playerYaw = gepardGroup.rotation.y;
-            playerAvatar.position.copy(playerPos);
-            playerAvatar.visible = true;
-            isInsideTank = false;
-            document.getElementById('info').innerText = "AUSGESTIEGEN | WASD: Laufen | F: EINSTEIGEN";
-        } else {
-            if (playerPos.distanceTo(gepardGroup.position) < 6.0) {
-                isInsideTank = true;
-                playerAvatar.visible = false;
-                document.getElementById('info').innerText = "KLICKEN ZUM AKTIVIEREN | WASD: Fahren & Chassis-Tilt | F: AUSSTEIGEN";
+    <div id="info">KLICKEN ZUM AKTIVIEREN | WASD: Fahren | MAUS: Zielen (Servo‑Trägheit) | 1/2: Waffe | F: Ein‑/Aussteigen</div>
+
+    <div id="weapon-ui">
+        WAFFE:<br>
+        <span id="wep1" class="active-weapon">[1] 35mm FLAK</span><br>
+        <span id="wep2">[2] MG42 (Dauerfeuer‑Drift)</span>
+    </div>
+
+    <!-- Dynamisches Fadenkreuz (SVG) -->
+    <div id="crosshair">
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+            <line x1="50" y1="10" x2="50" y2="34" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <line x1="50" y1="66" x2="50" y2="90" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <line x1="10" y1="50" x2="34" y2="50" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <line x1="66" y1="50" x2="90" y2="50" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <circle cx="50" cy="50" r="4" fill="none" stroke="#80f0e8" stroke-width="1.8" opacity="0.9" />
+            <circle cx="50" cy="50" r="1.5" fill="#80f0e8" opacity="0.9" />
+            <line x1="50" y1="40" x2="50" y2="44" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+            <line x1="50" y1="56" x2="50" y2="60" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+            <line x1="40" y1="50" x2="44" y2="50" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+            <line x1="56" y1="50" x2="60" y2="50" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+        </svg>
+    </div>
+
+    <div id="hud"></div>
+    <div id="hitmarker"></div>
+    <div id="lock-bar-wrap"><div id="lock-bar" style="width:100%"></div></div>
+    <div id="recoil-indicator">RECOIL 0.0°</div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
+    <script>
+        // ─── KONFIGURATION ──────────────────────────────────────────
+        const CONFIG = {
+            mouseSensitivity: 0.0025,
+            acceleration: 0.018,
+            maxSpeed: 0.35,
+            friction: 0.93,
+            turnSpeed: 0.035,
+            // NEU: Trägheitswerte für Feuerleitsystem
+            turretInertia: 0.045,      // langsame Stabilisierung (35mm)
+            mgInertia: 0.12,           // leichteres Trägheitsverhalten MG
+            recoilReturnFlak: 0.88,    // Rückkehrgeschwindigkeit 35mm
+            recoilReturnMg: 0.96,      // MG: schnellere Rückkehr, aber Drift
+            lockQualityRise: 0.04,     // wie schnell sich die Zielgenauigkeit erholt
+            lockQualityFall: 0.015,    // wie schnell sie beim Feuern sinkt
+        };
+
+        // ─── STATE ──────────────────────────────────────────────────
+        let targetYaw = 0, targetPitch = 0;             // Soll-Werte (Maus)
+        let targetMgYaw = 0, targetMgPitch = 0;
+
+        let currentYaw = 0, currentPitch = 0;           // Ist-Werte mit Trägheit
+        let currentMgYaw = 0, currentMgPitch = 0;
+
+        // NEU: Recoil-Komponenten getrennt für Visier & Turm
+        let recoilYaw = 0, recoilPitch = 0;             // Turm-Rückstoß (physikalisch)
+        let crosshairOffsetX = 0, crosshairOffsetY = 0; // Visier-Rückstoß (Fadenkreuz)
+
+        let speed = 0, turnVelocity = 0, shakeIntensity = 0;
+        let isPointerLocked = false;
+        let isFPSMode = false;
+        let activeWeapon = 1;
+        let isMouseDown = false;
+        let lastShootTime = 0;
+        let shotCount = 0;
+
+        let isInsideTank = true;
+        let playerPos = new THREE.Vector3(0, 0, 0);
+        let playerYaw = 0;
+
+        let mgHeat = 0;
+        let lockQuality = 1.0;                          // NEU: Zielgenauigkeit (0..1)
+        let lastFireTime = 0;
+
+        const keys = { w: false, a: false, s: false, d: false };
+        const bullets = [];
+        let enemyOrb = null;
+        let ufoPrototype = null;
+        let orbSpeed = 1.8;
+        let orbTime = 0;
+
+        // ─── POOLING FÜR HÜLSEN & PARTIKEL ──────────────────────
+        const shellPool = [];
+        const sparkPool = [];
+        const MAX_SHELLS = 80;
+        const MAX_SPARKS = 120;
+
+        function initPools() {
+            for (let i = 0; i < MAX_SHELLS; i++) {
+                const geo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.visible = false;
+                scene.add(mesh);
+                shellPool.push({ mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 0, active: false });
+            }
+            for (let i = 0; i < MAX_SPARKS; i++) {
+                const geo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+                const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.visible = false;
+                scene.add(mesh);
+                sparkPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false });
             }
         }
-    }
 
-    function shoot() {
-        if (!isInsideTank) return;
-        const now = performance.now();
+        function getShell() {
+            for (let s of shellPool) {
+                if (!s.active) {
+                    s.active = true;
+                    s.mesh.visible = true;
+                    s.life = 60;
+                    return s;
+                }
+            }
+            // fallback: neuen erstellen (sollte nicht vorkommen)
+            const geo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+            const mesh = new THREE.Mesh(geo, mat);
+            scene.add(mesh);
+            const s = { mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 60, active: true };
+            shellPool.push(s);
+            return s;
+        }
 
-        if (activeWeapon === 1) { 
-            if (now - lastShootTime < 220) return;
-            lastShootTime = now;
+        function getSpark() {
+            for (let s of sparkPool) {
+                if (!s.active) {
+                    s.active = true;
+                    s.mesh.visible = true;
+                    s.life = 20;
+                    s.mesh.scale.set(1, 1, 1);
+                    return s;
+                }
+            }
+            const geo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+            const mesh = new THREE.Mesh(geo, mat);
+            scene.add(mesh);
+            const s = { mesh, vel: new THREE.Vector3(), life: 20, active: true };
+            sparkPool.push(s);
+            return s;
+        }
 
-            shakeIntensity = 0.35; recoil = 0.25;
-            flashSprite.material.opacity = 1.0;
-            playShotSound('flak');
+        // ─── AUDIO (gekürzt, nur initial) ────────────────────────
+        let audioCtx = null;
+        let masterReverb = null;
+        let enemyPanner = null;
+        let enemyAudioOsc = null;
+        let enemyAudioGain = null;
+        let turretServoOsc = null;
+        let turretServoGain = null;
+        let turretServoFilter = null;
+        let trackRattleNode = null;
+        let trackRattleGain = null;
+        let engineBassOsc = null;
+        let engineBassGain = null;
 
-            const bulletSpeed = 7.0;
-            const gunPositions = [new THREE.Vector3(-1.4, 0.1, -4.5), new THREE.Vector3(1.4, 0.1, -4.5)];
-            const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(barrelPivot.getWorldQuaternion(new THREE.Quaternion()));
+        function initContinuousAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
 
-            gunPositions.forEach(pos => {
-                const worldPos = pos.applyMatrix4(barrelPivot.matrixWorld);
-                const bulletMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.5, 8), new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+            masterReverb = audioCtx.createConvolver();
+            const rate = audioCtx.sampleRate;
+            const length = rate * 1.5;
+            const impulse = audioCtx.createBuffer(2, length, rate);
+            const left = impulse.getChannelData(0);
+            const right = impulse.getChannelData(1);
+            for (let i = 0; i < length; i++) {
+                const decay = Math.exp(-i / (rate * 0.3));
+                left[i] = (Math.random() * 2 - 1) * decay;
+                right[i] = (Math.random() * 2 - 1) * decay;
+            }
+            masterReverb.buffer = impulse;
+            const reverbGain = audioCtx.createGain();
+            reverbGain.gain.setValueAtTime(0.4, now);
+            masterReverb.connect(reverbGain);
+            reverbGain.connect(audioCtx.destination);
+
+            enemyPanner = audioCtx.createPanner();
+            enemyPanner.panningModel = 'HRTF';
+            enemyPanner.distanceModel = 'inverse';
+            enemyPanner.refDistance = 10;
+            enemyPanner.maxDistance = 1000;
+            enemyPanner.rolloffFactor = 1;
+
+            enemyAudioOsc = audioCtx.createOscillator();
+            enemyAudioOsc.type = 'sawtooth';
+            enemyAudioOsc.frequency.setValueAtTime(70, now);
+            const enemyFilter = audioCtx.createBiquadFilter();
+            enemyFilter.type = 'lowpass';
+            enemyFilter.frequency.setValueAtTime(300, now);
+            enemyAudioGain = audioCtx.createGain();
+            enemyAudioGain.gain.setValueAtTime(0.2, now);
+            enemyAudioOsc.connect(enemyFilter);
+            enemyFilter.connect(enemyPanner);
+            enemyPanner.connect(audioCtx.destination);
+            enemyPanner.connect(masterReverb);
+            enemyAudioOsc.start();
+
+            turretServoOsc = audioCtx.createOscillator();
+            turretServoOsc.type = 'sawtooth';
+            turretServoOsc.frequency.setValueAtTime(95, now);
+            turretServoFilter = audioCtx.createBiquadFilter();
+            turretServoFilter.type = 'bandpass';
+            turretServoFilter.frequency.setValueAtTime(350, now);
+            turretServoFilter.Q.setValueAtTime(6.0, now);
+            turretServoGain = audioCtx.createGain();
+            turretServoGain.gain.setValueAtTime(0, now);
+            turretServoOsc.connect(turretServoFilter);
+            turretServoFilter.connect(turretServoGain);
+            turretServoGain.connect(audioCtx.destination);
+            turretServoOsc.start();
+
+            const bufSize = audioCtx.sampleRate * 2;
+            const noiseBuffer = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufSize; i++) {
+                output[i] = (Math.random() * 2 - 1) * Math.sin(i * 0.1);
+            }
+            trackRattleNode = audioCtx.createBufferSource();
+            trackRattleNode.buffer = noiseBuffer;
+            trackRattleNode.loop = true;
+            const trackFilter = audioCtx.createBiquadFilter();
+            trackFilter.type = 'bandpass';
+            trackFilter.frequency.setValueAtTime(800, now);
+            trackFilter.Q.setValueAtTime(3.0, now);
+            trackRattleGain = audioCtx.createGain();
+            trackRattleGain.gain.setValueAtTime(0, now);
+            trackRattleNode.connect(trackFilter);
+            trackFilter.connect(trackRattleGain);
+            trackRattleGain.connect(audioCtx.destination);
+            trackRattleNode.start();
+
+            engineBassOsc = audioCtx.createOscillator();
+            engineBassOsc.type = 'triangle';
+            engineBassOsc.frequency.setValueAtTime(45, now);
+            const engineFilter = audioCtx.createBiquadFilter();
+            engineFilter.type = 'lowpass';
+            engineFilter.frequency.setValueAtTime(120, now);
+            engineBassGain = audioCtx.createGain();
+            engineBassGain.gain.setValueAtTime(0.12, now);
+            engineBassOsc.connect(engineFilter);
+            engineFilter.connect(engineBassGain);
+            engineBassGain.connect(audioCtx.destination);
+            engineBassOsc.start();
+        }
+
+        function playShotSound(type) {
+            if (!audioCtx) initContinuousAudio();
+            const now = audioCtx.currentTime;
+            if (type === 'flak') {
+                const bass = audioCtx.createOscillator();
+                const bassG = audioCtx.createGain();
+                bass.type = 'sine';
+                bass.frequency.setValueAtTime(320, now);
+                bass.frequency.exponentialRampToValueAtTime(15, now + 0.15);
+                bassG.gain.setValueAtTime(1.6, now);
+                bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+                bass.connect(bassG);
+                bassG.connect(audioCtx.destination);
+                bassG.connect(masterReverb);
+                bass.start(now);
+                bass.stop(now + 0.4);
+
+                const noise = audioCtx.createBufferSource();
+                const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.5, audioCtx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < buf.length; i++) data[i] = Math.random() * 2 - 1;
+                noise.buffer = buf;
+                const fil = audioCtx.createBiquadFilter();
+                fil.type = 'lowpass';
+                fil.frequency.setValueAtTime(1600, now);
+                fil.frequency.exponentialRampToValueAtTime(110, now + 0.35);
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(1.1, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                noise.connect(fil);
+                fil.connect(noiseG);
+                noiseG.connect(audioCtx.destination);
+                noiseG.connect(masterReverb);
+                noise.start(now);
+                noise.stop(now + 0.5);
+            } else {
+                const sub = audioCtx.createOscillator();
+                const subG = audioCtx.createGain();
+                sub.type = 'sine';
+                sub.frequency.setValueAtTime(150, now);
+                sub.frequency.exponentialRampToValueAtTime(30, now + 0.03);
+                subG.gain.setValueAtTime(0.5, now);
+                subG.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+                sub.connect(subG);
+                subG.connect(audioCtx.destination);
+                subG.connect(masterReverb);
+                sub.start(now);
+                sub.stop(now + 0.03);
+
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(850, now);
+                osc.frequency.exponentialRampToValueAtTime(100, now + 0.04);
+                g.gain.setValueAtTime(0.6, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                g.connect(masterReverb);
+                osc.start(now);
+                osc.stop(now + 0.045);
+
+                const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.04, audioCtx.sampleRate);
+                const noiseData = noiseBuf.getChannelData(0);
+                for (let i = 0; i < noiseBuf.length; i++) noiseData[i] = Math.random() * 2 - 1;
+                const noiseSrc = audioCtx.createBufferSource();
+                noiseSrc.buffer = noiseBuf;
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(1000, now);
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(0.5, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.01, now + 0.04);
+                noiseSrc.connect(filter);
+                filter.connect(noiseG);
+                noiseG.connect(audioCtx.destination);
+                noiseG.connect(masterReverb);
+                noiseSrc.start(now);
+            }
+        }
+
+        // ─── THREE.JS SETUP ──────────────────────────────────────
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000002);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 4000);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0x00f0ff, 2.5);
+        dirLight.position.set(100, 200, 100);
+        scene.add(dirLight);
+        const dirLight2 = new THREE.DirectionalLight(0xff00aa, 1.5);
+        dirLight2.position.set(-100, -50, -100);
+        scene.add(dirLight2);
+
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremGenerator.compileCubemapShader();
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x050515);
+        const envLight1 = new THREE.PointLight(0x00ffff, 50, 500);
+        envLight1.position.set(0, 100, 0);
+        envScene.add(envLight1);
+        const envLight2 = new THREE.PointLight(0xff00aa, 50, 500);
+        envLight2.position.set(0, -100, 0);
+        envScene.add(envLight2);
+        const envCubeMap = pmremGenerator.fromScene(envScene).texture;
+
+        const renderScene = new THREE.RenderPass(scene, camera);
+        const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.3, 0.4, 0.05);
+        const composer = new THREE.EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        scene.add(new THREE.GridHelper(600, 120, 0x004488, 0x001122));
+
+        // Sternenhimmel
+        (function createStarfield() {
+            const starCount = 3000;
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(starCount * 3);
+            const cols = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                const radius = 1000 + Math.random() * 800;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(Math.random() * 0.9);
+                pos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+                pos[i * 3 + 1] = Math.max(80, radius * Math.cos(phi));
+                pos[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+                cols[i * 3] = Math.random() * 0.3 + 0.7;
+                cols[i * 3 + 1] = Math.random() * 0.3 + 0.7;
+                cols[i * 3 + 2] = 1.0;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, vertexColors: true, transparent: true,
+                    blending: THREE.AdditiveBlending, depthWrite: false })));
+        })();
+
+        // Planet & Mond
+        const planetGroup = new THREE.Group();
+        planetGroup.position.set(-400, 300, -900);
+        const planetMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(120, 32, 32),
+            new THREE.MeshStandardMaterial({ color: 0x0044aa, roughness: 0.8, emissive: 0x001133 })
+        );
+        planetGroup.add(planetMesh);
+        const ringMesh = new THREE.Mesh(
+            new THREE.RingGeometry(150, 240, 64),
+            new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.4 })
+        );
+        ringMesh.rotation.x = Math.PI / 3;
+        planetGroup.add(ringMesh);
+        scene.add(planetGroup);
+
+        const moonMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(45, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        moonMesh.position.set(500, 400, -1000);
+        scene.add(moonMesh);
+
+        // Gegner-Orb
+        function createEnemyOrb() {
+            const group = new THREE.Group();
+            const chromeMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                metalness: 1.0,
+                roughness: 0.05,
+                envMap: envCubeMap,
+                envMapIntensity: 2.5
+            });
+            group.add(new THREE.Mesh(new THREE.SphereGeometry(2.5, 32, 32), chromeMat));
+            group.add(new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(3.1, 2)),
+                new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.5 })
+            ));
+            scene.add(group);
+            return group;
+        }
+        enemyOrb = createEnemyOrb();
+
+        function respawnOrb() {
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 200 + Math.random() * 80;
+            enemyOrb.position.x = Math.cos(angle) * distance;
+            enemyOrb.position.z = Math.sin(angle) * distance;
+            enemyOrb.position.y = 20 + Math.random() * 30;
+            orbTime = 0;
+        }
+        respawnOrb();
+
+        // UFO (Deko)
+        function createUfoPrototype() {
+            const group = new THREE.Group();
+            const ufoMat = new THREE.MeshStandardMaterial({ color: 0x888899, metalness: 0.9, roughness: 0.2,
+                envMap: envCubeMap });
+            const saucer = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 1.2, 32), ufoMat);
+            group.add(saucer);
+            const domeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.6 });
+            const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
+            dome.position.y = 0.6;
+            group.add(dome);
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(6.2, 6.8, 32),
+                new THREE.MeshBasicMaterial({ color: 0xff00aa, side: THREE.DoubleSide })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = -0.6;
+            group.add(ring);
+            group.position.set(120, 80, -150);
+            scene.add(group);
+            return group;
+        }
+        ufoPrototype = createUfoPrototype();
+
+        // ─── GEPARD MODELL ────────────────────────────────────────
+        function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15) {
+            const group = new THREE.Group();
+            group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: fillColor, transparent: true,
+                opacity: 0.9 })));
+            group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: lineColor,
+                linewidth: 2.2 })));
+            return group;
+        }
+
+        const gepardGroup = new THREE.Group();
+        scene.add(gepardGroup);
+
+        const hull = createGlowComponent(new THREE.BoxGeometry(3.6, 1.2, 6.2), 0x00f0ff);
+        hull.position.y = 0.6;
+        gepardGroup.add(hull);
+
+        const trackGeo = new THREE.BoxGeometry(0.85, 1.0, 6.4);
+        const leftTrackMesh = new THREE.Mesh(trackGeo, new THREE.MeshBasicMaterial({ color: 0x020a15, wireframe: true }));
+        leftTrackMesh.position.set(-2.0, 0.5, 0);
+        gepardGroup.add(leftTrackMesh);
+        const rightTrackMesh = new THREE.Mesh(trackGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x020a15,
+            wireframe: true }));
+        rightTrackMesh.position.set(2.0, 0.5, 0);
+        gepardGroup.add(rightTrackMesh);
+
+        const tankTurret = new THREE.Group();
+        tankTurret.position.set(0, 1.3, 0.3);
+        gepardGroup.add(tankTurret);
+        const turretBody = createGlowComponent(new THREE.BoxGeometry(2.7, 1.1, 3.4), 0x00f0ff);
+        turretBody.position.y = 0.55;
+        tankTurret.add(turretBody);
+
+        const barrelPivot = new THREE.Group();
+        barrelPivot.position.set(0, 0.6, -1.0);
+        tankTurret.add(barrelPivot);
+
+        const gunGeo = new THREE.CylinderGeometry(0.12, 0.12, 5.0, 12);
+        const leftGun = createGlowComponent(gunGeo, 0x00ffff);
+        leftGun.rotation.x = Math.PI / 2;
+        leftGun.position.set(-1.4, 0.1, -2.0);
+        barrelPivot.add(leftGun);
+        const rightGun = createGlowComponent(gunGeo, 0x00ffff);
+        rightGun.rotation.x = Math.PI / 2;
+        rightGun.position.set(1.4, 0.1, -2.0);
+        barrelPivot.add(rightGun);
+
+        // MG
+        const mgBaseGroup = new THREE.Group();
+        mgBaseGroup.position.set(0, 2.5, 0.3);
+        gepardGroup.add(mgBaseGroup);
+        const mgPivot = new THREE.Group();
+        mgBaseGroup.add(mgPivot);
+        const mgBody = createGlowComponent(new THREE.BoxGeometry(0.25, 0.25, 1.0), 0xff00aa);
+        mgPivot.add(mgBody);
+        const mgBarrelMat = new THREE.MeshBasicMaterial({ color: 0xff00aa });
+        const mgBarrelMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 8), mgBarrelMat);
+        mgBarrelMesh.rotation.x = Math.PI / 2;
+        mgBarrelMesh.position.set(0, 0, -0.9);
+        mgPivot.add(mgBarrelMesh);
+        const mgMuzzleLight = new THREE.PointLight(0xff00aa, 0, 15);
+        mgMuzzleLight.position.set(0, 0, -1.8);
+        mgPivot.add(mgMuzzleLight);
+
+        // Mündungsfeuer-Sprite
+        function createFlashTex() {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+            g.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+            g.addColorStop(0.3, 'rgba(0, 240, 255, 1)');
+            g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 128, 128);
+            return new THREE.CanvasTexture(c);
+        }
+        const flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: createFlashTex(),
+            color: 0x00ffff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending
+        }));
+        flashSprite.scale.set(4, 4, 1);
+        flashSprite.position.set(0, 0, -4.5);
+        barrelPivot.add(flashSprite);
+
+        // Spieler-Avatar (außen)
+        const playerAvatar = createGlowComponent(new THREE.BoxGeometry(0.6, 1.8, 0.6), 0xff00aa, 0x110022);
+        playerAvatar.position.y = 0.9;
+        playerAvatar.visible = false;
+        scene.add(playerAvatar);
+
+        // ─── POOLS INIT ──────────────────────────────────────────
+        initPools();
+
+        // ─── EINGABE ─────────────────────────────────────────────
+        const canvas = renderer.domElement;
+        canvas.addEventListener('click', () => {
+            if (!isPointerLocked) {
+                canvas.requestPointerLock();
+                if (!audioCtx) initContinuousAudio();
+            }
+        });
+        document.addEventListener('pointerlockchange', () => { isPointerLocked = (document.pointerLockElement === canvas); });
+
+        window.addEventListener('mousemove', (e) => {
+            if (isPointerLocked) {
+                if (isInsideTank) {
+                    if (activeWeapon === 1) {
+                        targetYaw -= e.movementX * CONFIG.mouseSensitivity;
+                        targetPitch -= e.movementY * CONFIG.mouseSensitivity;
+                        targetPitch = Math.max(THREE.MathUtils.degToRad(-10), Math.min(THREE.MathUtils.degToRad(60),
+                            targetPitch));
+                    } else {
+                        targetMgYaw -= e.movementX * CONFIG.mouseSensitivity;
+                        targetMgPitch -= e.movementY * CONFIG.mouseSensitivity;
+                        targetMgPitch = Math.max(THREE.MathUtils.degToRad(-15), Math.min(THREE.MathUtils.degToRad(70),
+                            targetMgPitch));
+                    }
+                } else {
+                    playerYaw -= e.movementX * CONFIG.mouseSensitivity;
+                }
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (keys[k] !== undefined) keys[k] = true;
+            if (k === 'c' && isInsideTank) {
+                isFPSMode = !isFPSMode;
+                document.getElementById('hud').style.display = isFPSMode ? 'block' : 'none';
+                document.getElementById('crosshair').style.display = isFPSMode ? 'none' : 'block';
+            }
+            if (k === '1' && isInsideTank) {
+                activeWeapon = 1;
+                document.getElementById('wep1').className = 'active-weapon';
+                document.getElementById('wep2').className = '';
+            }
+            if (k === '2' && isInsideTank) {
+                activeWeapon = 2;
+                document.getElementById('wep2').className = 'active-weapon';
+                document.getElementById('wep1').className = '';
+            }
+            if (k === 'f') {
+                if (isInsideTank) {
+                    const offset = new THREE.Vector3(-3.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), gepardGroup
+                        .rotation.y);
+                    playerPos.copy(gepardGroup.position).add(offset);
+                    playerYaw = gepardGroup.rotation.y;
+                    playerAvatar.position.copy(playerPos);
+                    playerAvatar.visible = true;
+                    isInsideTank = false;
+                    document.getElementById('info').innerText = "AUSGESTIEGEN | WASD: Laufen | F: EINSTEIGEN";
+                } else {
+                    if (playerPos.distanceTo(gepardGroup.position) < 6.0) {
+                        isInsideTank = true;
+                        playerAvatar.visible = false;
+                        document.getElementById('info').innerText =
+                            "KLICKEN ZUM AKTIVIEREN | WASD: Fahren | F: AUSSTEIGEN";
+                    }
+                }
+            }
+        });
+        window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (keys[k] !== undefined) keys[k] =
+            false; });
+        window.addEventListener('mousedown', (e) => { if (isPointerLocked && e.button === 0) isMouseDown = true; });
+        window.addEventListener('mouseup', (e) => { if (e.button === 0) isMouseDown = false; });
+
+        // ─── SCHIESSEN (mit Recoil & Lock-Quality) ──────────────
+        function shoot() {
+            if (!isInsideTank) return;
+            const now = performance.now();
+
+            // Lock-Quality verschlechtert sich beim Feuern
+            lockQuality = Math.max(0.2, lockQuality - (activeWeapon === 1 ? 0.08 : 0.015));
+
+            if (activeWeapon === 1) {
+                if (now - lastShootTime < 220) return;
+                lastShootTime = now;
+
+                // 35mm Recoil: starker Kick, langsame Rückkehr
+                const pitchKick = 2.8 + Math.random() * 1.0;
+                const yawKick = (Math.random() - 0.5) * 0.9;
+                recoilPitch += pitchKick;
+                recoilYaw += yawKick;
+                crosshairOffsetY += pitchKick * 0.6;
+                crosshairOffsetX += yawKick * 0.6;
+                shakeIntensity = 0.45;
+
+                flashSprite.material.opacity = 1.0;
+                playShotSound('flak');
+
+                const bulletSpeed = 7.0;
+                const gunPositions = [new THREE.Vector3(-1.4, 0.1, -4.5), new THREE.Vector3(1.4, 0.1, -4.5)];
+                const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(barrelPivot.getWorldQuaternion(new THREE
+                .Quaternion()));
+                gunPositions.forEach(pos => {
+                    const worldPos = pos.applyMatrix4(barrelPivot.matrixWorld);
+                    const bulletMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.5, 8),
+                        new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+                    bulletMesh.position.copy(worldPos);
+                    bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                    scene.add(bulletMesh);
+                    bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(bulletSpeed), life: 100 });
+                });
+
+            } else {
+                if (now - lastShootTime < 46) return;
+                lastShootTime = now;
+                shotCount++;
+
+                // MG: kleine Drift, aber dauerhaft (bei Dauerfeuer)
+                const pitchKick = 0.3 + Math.random() * 0.25;
+                const yawKick = (Math.random() - 0.5) * 0.25;
+                recoilPitch += pitchKick * 0.6;
+                recoilYaw += yawKick * 0.6;
+                crosshairOffsetY += pitchKick * 0.4;
+                crosshairOffsetX += yawKick * 0.4;
+                shakeIntensity = 0.1;
+
+                mgHeat = Math.min(1.0, mgHeat + 0.04);
+                playShotSound('mg');
+
+                mgMuzzleLight.intensity = 8.0;
+                mgPivot.position.z = (Math.random() - 0.5) * 0.06;
+                mgPivot.position.y = (Math.random() - 0.5) * 0.04;
+
+                const spreadX = (Math.random() - 0.5) * 0.04;
+                const spreadY = (Math.random() - 0.5) * 0.04;
+                const dir = new THREE.Vector3(spreadX, spreadY, -1).applyQuaternion(mgPivot.getWorldQuaternion(new THREE
+                    .Quaternion())).normalize();
+                const worldPos = new THREE.Vector3(0, 0, -1.8).applyMatrix4(mgPivot.matrixWorld);
+
+                const isTracer = (shotCount % 4 === 0);
+                const bulletColor = isTracer ? 0xff00aa : 0x884466;
+                const bulletScale = isTracer ? 1.5 : 1.0;
+                const bulletMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.03 * bulletScale, 0.03 * bulletScale, 1.4 * bulletScale, 6),
+                    new THREE.MeshBasicMaterial({ color: bulletColor })
+                );
                 bulletMesh.position.copy(worldPos);
                 bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
                 scene.add(bulletMesh);
-                bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(bulletSpeed), life: 100 });
-            });
+                bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(10.0), life: 75 });
 
-        } else { 
-            if (now - lastShootTime < 46) return;
-            lastShootTime = now;
-            shotCount++;
-
-            shakeIntensity = 0.08;
-            mgHeat = Math.min(1.0, mgHeat + 0.04); 
-            playShotSound('mg');
-            ejectShell();
-
-            mgMuzzleLight.intensity = 8.0;
-            mgPivot.position.z = (Math.random() - 0.5) * 0.06;
-            mgPivot.position.y = (Math.random() - 0.5) * 0.04;
-
-            const spreadX = (Math.random() - 0.5) * 0.04;
-            const spreadY = (Math.random() - 0.5) * 0.04;
-            const dir = new THREE.Vector3(spreadX, spreadY, -1).applyQuaternion(mgPivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
-
-            const worldPos = new THREE.Vector3(0, 0, -1.8).applyMatrix4(mgPivot.matrixWorld);
-            
-            const isTracer = (shotCount % 4 === 0);
-            const bulletColor = isTracer ? 0xff00aa : 0x884466;
-            const bulletScale = isTracer ? 1.5 : 1.0;
-
-            const bulletMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.03 * bulletScale, 0.03 * bulletScale, 1.4 * bulletScale, 6), 
-                new THREE.MeshBasicMaterial({ color: bulletColor })
-            );
-            bulletMesh.position.copy(worldPos);
-            bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-            scene.add(bulletMesh);
-            bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(10.0), life: 75 });
+                // Hülse aus Pool
+                const shell = getShell();
+                shell.mesh.position.copy(worldPos);
+                shell.vel.set((Math.random() - 0.5) * 0.3, 0.6 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3);
+                shell.rotVel.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20);
+                shell.life = 60;
+            }
         }
-    }
 
-    const canvas = renderer.domElement;
-    canvas.addEventListener('click', () => { 
-        if (!isPointerLocked) {
-            canvas.requestPointerLock();
-            if (!audioCtx) initContinuousAudio();
+        function createHitSparks(pos) {
+            // Hitmarker
+            document.getElementById('hitmarker').style.opacity = '1';
+            setTimeout(() => { document.getElementById('hitmarker').style.opacity = '0'; }, 50);
+
+            for (let i = 0; i < 12; i++) {
+                const sp = getSpark();
+                sp.mesh.position.copy(pos);
+                sp.mesh.material.color.setHex(Math.random() > 0.5 ? 0xff00aa : 0x00ffff);
+                sp.vel.set((Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5);
+                sp.life = 20;
+                sp.mesh.scale.set(1, 1, 1);
+            }
         }
-    });
-    document.addEventListener('pointerlockchange', () => { isPointerLocked = (document.pointerLockElement === canvas); });
 
-    window.addEventListener('mousemove', (e) => { 
-        if (isPointerLocked) { 
+        // ─── ANIMATION ────────────────────────────────────────────
+        const baseCamOffset = new THREE.Vector3(0, 4.5, 12);
+        const raycaster = new THREE.Raycaster();
+        let currentTiltX = 0,
+            currentTiltZ = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isMouseDown && isPointerLocked) shoot();
+
+            // Planet & UFO
+            planetGroup.rotation.y += 0.001;
+            if (ufoPrototype) {
+                ufoPrototype.position.y = 80 + Math.sin(Date.now() * 0.002) * 5;
+                ufoPrototype.rotation.y += 0.01;
+            }
+
+            mgMuzzleLight.intensity *= 0.6;
+            mgHeat = Math.max(0, mgHeat - 0.008);
+            mgBarrelMat.color.setHSL(0.95 - mgHeat * 0.1, 1.0, 0.5 + mgHeat * 0.4);
+            mgPivot.position.lerp(new THREE.Vector3(0, 0, 0), 0.2);
+
+            // ─── Fahrphysik ──────────────────────────────────────
             if (isInsideTank) {
-                if (activeWeapon === 1) { 
-                    targetYaw -= e.movementX * CONFIG.mouseSensitivity; 
-                    targetPitch -= e.movementY * CONFIG.mouseSensitivity; 
-                    targetPitch = Math.max(THREE.MathUtils.degToRad(-10), Math.min(THREE.MathUtils.degToRad(60), targetPitch)); 
-                } else { 
-                    targetMgYaw -= e.movementX * CONFIG.mouseSensitivity; 
-                    targetMgPitch -= e.movementY * CONFIG.mouseSensitivity; 
-                    targetMgPitch = Math.max(THREE.MathUtils.degToRad(-15), Math.min(THREE.MathUtils.degToRad(70), targetMgPitch)); 
+                const prevSpeed = speed;
+                if (keys.w) speed = Math.min(speed + CONFIG.acceleration, CONFIG.maxSpeed);
+                if (keys.s) speed = Math.max(speed - CONFIG.acceleration, -CONFIG.maxSpeed * 0.6);
+                speed *= CONFIG.friction;
+
+                const accelerationDelta = speed - prevSpeed;
+                turnVelocity = 0;
+                if (keys.a) { gepardGroup.rotation.y += CONFIG.turnSpeed;
+                    turnVelocity = CONFIG.turnSpeed; }
+                if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed;
+                    turnVelocity = -CONFIG.turnSpeed; }
+                gepardGroup.translateZ(-speed);
+
+                const tankSpeedDelta = Math.abs(speed);
+                leftTrackMesh.position.y = 0.5 + Math.sin(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
+                rightTrackMesh.position.y = 0.5 + Math.cos(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
+
+                const targetTiltX = -accelerationDelta * 1.5 + Math.sin(Date.now() * 0.015) * 0.02 * tankSpeedDelta;
+                const targetTiltZ = -turnVelocity * 0.8;
+                currentTiltX = THREE.MathUtils.lerp(currentTiltX, targetTiltX, 0.15);
+                currentTiltZ = THREE.MathUtils.lerp(currentTiltZ, targetTiltZ, 0.15);
+                gepardGroup.rotation.x = currentTiltX;
+                gepardGroup.rotation.z = currentTiltZ;
+            }
+
+            // ─── Feuerleitsystem mit Trägheit ──────────────────
+            // Lock-Quality verbessert sich über Zeit
+            if (!isMouseDown) {
+                lockQuality = Math.min(1.0, lockQuality + CONFIG.lockQualityRise * 0.016);
+            }
+
+            // Recoil-Rückkehr (unterschiedlich für 35mm und MG)
+            if (activeWeapon === 1) {
+                recoilPitch *= CONFIG.recoilReturnFlak;
+                recoilYaw *= CONFIG.recoilReturnFlak;
+                crosshairOffsetY *= CONFIG.recoilReturnFlak;
+                crosshairOffsetX *= CONFIG.recoilReturnFlak;
+            } else {
+                recoilPitch *= CONFIG.recoilReturnMg;
+                recoilYaw *= CONFIG.recoilReturnMg;
+                crosshairOffsetY *= CONFIG.recoilReturnMg;
+                crosshairOffsetX *= CONFIG.recoilReturnMg;
+            }
+
+            // Turm folgt mit Trägheit (Gun Inertia)
+            const inertia = (activeWeapon === 1) ? CONFIG.turretInertia : CONFIG.mgInertia;
+            if (activeWeapon === 1) {
+                currentYaw = THREE.MathUtils.lerp(currentYaw, targetYaw, inertia);
+                currentPitch = THREE.MathUtils.lerp(currentPitch, targetPitch, inertia);
+                // Recoil auf Turm anwenden (physikalischer Rückstoß)
+                tankTurret.rotation.y = currentYaw + recoilYaw * 0.015;
+                barrelPivot.rotation.x = currentPitch + recoilPitch * 0.015;
+            } else {
+                currentMgYaw = THREE.MathUtils.lerp(currentMgYaw, targetMgYaw, inertia);
+                currentMgPitch = THREE.MathUtils.lerp(currentMgPitch, targetMgPitch, inertia);
+                mgBaseGroup.rotation.y = currentMgYaw + recoilYaw * 0.01;
+                mgPivot.rotation.x = currentMgPitch + recoilPitch * 0.01;
+            }
+
+            // ─── Fadenkreuz-Offset (Visier-Rückstoß) ──────────
+            const crosshairEl = document.getElementById('crosshair');
+            const offsetXPx = -crosshairOffsetX * 2.8;
+            const offsetYPx = crosshairOffsetY * 2.8;
+            crosshairEl.style.transform = `translate(calc(-50% + ${offsetXPx}px), calc(-50% + ${offsetYPx}px))`;
+
+            // Lock-Quality-Balken
+            const lockBar = document.getElementById('lock-bar');
+            lockBar.style.width = `${lockQuality * 100}%`;
+            if (lockQuality < 0.4) {
+                lockBar.style.background = 'linear-gradient(90deg, #f06050, #f0b060)';
+            } else if (lockQuality < 0.7) {
+                lockBar.style.background = 'linear-gradient(90deg, #f0b060, #b0d060)';
+            } else {
+                lockBar.style.background = 'linear-gradient(90deg, #b0d060, #30d060)';
+            }
+
+            // Recoil-Indikator
+            const recoilDeg = (Math.abs(recoilPitch) + Math.abs(recoilYaw)) * 0.3;
+            document.getElementById('recoil-indicator').textContent = `RECOIL ${recoilDeg.toFixed(1)}°`;
+
+            // ─── Kamera ──────────────────────────────────────────
+            if (isInsideTank) {
+                if (isFPSMode) {
+                    const targetPivot = activeWeapon === 1 ? barrelPivot : mgPivot;
+                    const fpsPos = new THREE.Vector3(0, 0.35, 0.2).applyMatrix4(targetPivot.matrixWorld);
+                    camera.position.copy(fpsPos);
+                    camera.quaternion.copy(targetPivot.getWorldQuaternion(new THREE.Quaternion()));
+                } else {
+                    const activeYaw = activeWeapon === 1 ? currentYaw : currentMgYaw;
+                    const activePitch = activeWeapon === 1 ? currentPitch : currentMgPitch;
+                    const camRotationMatrix = new THREE.Matrix4().makeRotationY(gepardGroup.rotation.y + activeYaw * 0.3);
+                    const targetCamPos = baseCamOffset.clone().applyMatrix4(camRotationMatrix).add(gepardGroup.position);
+                    camera.position.lerp(targetCamPos, 0.15);
+                    const lookTarget = gepardGroup.position.clone().add(new THREE.Vector3(0, 2.0, 0));
+                    lookTarget.y += Math.sin(activePitch) * 3;
+                    camera.lookAt(lookTarget);
                 }
             } else {
-                playerYaw -= e.movementX * CONFIG.mouseSensitivity;
-            }
-        } 
-    });
+                const walkSpeed = 0.15;
+                const moveDir = new THREE.Vector3();
+                if (keys.w) moveDir.z -= 1;
+                if (keys.s) moveDir.z += 1;
+                if (keys.a) moveDir.x -= 1;
+                if (keys.d) moveDir.x += 1;
+                moveDir.normalize();
+                moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerYaw);
+                playerPos.addScaledVector(moveDir, walkSpeed);
+                playerAvatar.position.copy(playerPos);
+                playerAvatar.rotation.y = playerYaw;
 
-    window.addEventListener('keydown', (e) => { 
-        const k = e.key.toLowerCase(); 
-        if (keys[k] !== undefined) keys[k] = true; 
-        
-        if (k === 'c' && isInsideTank) {
-            isFPSMode = !isFPSMode;
-            hudEl.style.display = isFPSMode ? 'block' : 'none';
-            crosshairEl.style.display = isFPSMode ? 'none' : 'block';
-        }
-        if (k === '1' && isInsideTank) {
-            activeWeapon = 1;
-            wep1El.className = 'active-weapon'; wep2El.className = '';
-        }
-        if (k === '2' && isInsideTank) {
-            activeWeapon = 2;
-            wep2El.className = 'active-weapon'; wep1El.className = '';
-        }
-        if (k === 'f') {
-            toggleTankEntry();
-        }
-    });
-
-    window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (keys[k] !== undefined) keys[k] = false; });
-    window.addEventListener('mousedown', (e) => { if (isPointerLocked && e.button === 0) isMouseDown = true; });
-    window.addEventListener('mouseup', (e) => { if (e.button === 0) isMouseDown = false; });
-
-    const baseCamOffset = new THREE.Vector3(0, 4.5, 12);
-    const raycaster = new THREE.Raycaster();
-    let currentTiltX = 0, currentTiltZ = 0;
-    let trackOffset = 0;
-
-    function animate() {
-        requestAnimationFrame(animate);
-
-        if (isMouseDown && isPointerLocked) shoot();
-
-        planetGroup.rotation.y += 0.001;
-
-        // UFO-Animation (sanftes Schweben und Drehen)
-        if (ufoPrototype) {
-            ufoPrototype.position.y = 80 + Math.sin(Date.now() * 0.002) * 5;
-            ufoPrototype.rotation.y += 0.01;
-        }
-
-        mgMuzzleLight.intensity *= 0.6;
-        mgHeat = Math.max(0, mgHeat - 0.008);
-        mgBarrelMat.color.setHSL(0.95 - mgHeat * 0.1, 1.0, 0.5 + mgHeat * 0.4);
-        mgPivot.position.lerp(new THREE.Vector3(0, 0, 0), 0.2);
-
-        let turretDelta = 0;
-        let tankSpeedDelta = 0;
-
-        if (isInsideTank) {
-            const prevSpeed = speed;
-            if (keys.w) speed = Math.min(speed + CONFIG.acceleration, CONFIG.maxSpeed);
-            if (keys.s) speed = Math.max(speed - CONFIG.acceleration, -CONFIG.maxSpeed * 0.6);
-            speed *= CONFIG.friction;
-
-            const accelerationDelta = speed - prevSpeed;
-
-            turnVelocity = 0;
-            if (keys.a) { gepardGroup.rotation.y += CONFIG.turnSpeed; turnVelocity = CONFIG.turnSpeed; }
-            if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
-            gepardGroup.translateZ(-speed);
-
-            tankSpeedDelta = Math.abs(speed);
-
-            trackOffset += speed * 0.2;
-            leftTrackMesh.position.y = 0.5 + Math.sin(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
-            rightTrackMesh.position.y = 0.5 + Math.cos(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
-
-            const targetTiltX = -accelerationDelta * 1.5 + Math.sin(Date.now() * 0.015) * 0.02 * tankSpeedDelta;
-            const targetTiltZ = -turnVelocity * 0.8;
-            currentTiltX = THREE.MathUtils.lerp(currentTiltX, targetTiltX, 0.15);
-            currentTiltZ = THREE.MathUtils.lerp(currentTiltZ, targetTiltZ, 0.15);
-            gepardGroup.rotation.x = currentTiltX;
-            gepardGroup.rotation.z = currentTiltZ;
-
-            const prevYaw = currentYaw;
-            const prevPitch = currentPitch;
-
-            currentYaw = THREE.MathUtils.lerp(currentYaw, targetYaw, CONFIG.turretInertia);
-            currentPitch = THREE.MathUtils.lerp(currentPitch, targetPitch, CONFIG.turretInertia);
-            
-            currentMgYaw = THREE.MathUtils.lerp(currentMgYaw, targetMgYaw, CONFIG.mgInertia);
-            currentMgPitch = THREE.MathUtils.lerp(currentMgPitch, targetMgPitch, CONFIG.mgInertia);
-
-            turretDelta = Math.abs(currentYaw - prevYaw) + Math.abs(currentPitch - prevPitch);
-
-            tankTurret.rotation.y = currentYaw;
-            barrelPivot.rotation.x = currentPitch;
-            mgBaseGroup.rotation.y = currentMgYaw;
-            mgPivot.rotation.x = currentMgPitch;
-
-            recoil *= 0.8;
-            leftGun.position.z = -2.0 + recoil;
-            rightGun.position.z = -2.0 + recoil;
-
-            const targetFOV = (isMouseDown && activeWeapon === 2) ? 61.5 : 60;
-            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFOV, 0.2);
-            camera.updateProjectionMatrix();
-
-            if (isFPSMode) {
-                const targetPivot = activeWeapon === 1 ? barrelPivot : mgPivot;
-                const fpsPos = new THREE.Vector3(0, 0.35, 0.2).applyMatrix4(targetPivot.matrixWorld);
-                camera.position.copy(fpsPos);
-                camera.quaternion.copy(targetPivot.getWorldQuaternion(new THREE.Quaternion()));
-            } else {
-                const activeYaw = activeWeapon === 1 ? currentYaw : currentMgYaw;
-                const activePitch = activeWeapon === 1 ? currentPitch : currentMgPitch;
-
-                const camRotationMatrix = new THREE.Matrix4().makeRotationY(gepardGroup.rotation.y + activeYaw * 0.3);
-                const targetCamPos = baseCamOffset.clone().applyMatrix4(camRotationMatrix).add(gepardGroup.position);
-                camera.position.lerp(targetCamPos, 0.15);
-
-                const lookTarget = gepardGroup.position.clone().add(new THREE.Vector3(0, 2.0, 0));
-                lookTarget.y += Math.sin(activePitch) * 3;
+                camera.position.copy(playerPos).add(new THREE.Vector3(0, 1.6, 0));
+                const lookTarget = camera.position.clone().add(new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(
+                playerYaw)));
                 camera.lookAt(lookTarget);
             }
-        } else {
-            const walkSpeed = 0.15;
-            const moveDir = new THREE.Vector3();
-            if (keys.w) moveDir.z -= 1;
-            if (keys.s) moveDir.z += 1;
-            if (keys.a) moveDir.x -= 1;
-            if (keys.d) moveDir.x += 1;
-            moveDir.normalize();
-            moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerYaw);
-            playerPos.addScaledVector(moveDir, walkSpeed);
-            playerAvatar.position.copy(playerPos);
-            playerAvatar.rotation.y = playerYaw;
 
-            camera.position.copy(playerPos).add(new THREE.Vector3(0, 1.6, 0));
-            const lookTarget = camera.position.clone().add(new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw)));
-            camera.lookAt(lookTarget);
-        }
-
-        if (audioCtx) {
-            if (audioCtx.listener.positionX) {
-                audioCtx.listener.positionX.setValueAtTime(camera.position.x, audioCtx.currentTime);
-                audioCtx.listener.positionY.setValueAtTime(camera.position.y, audioCtx.currentTime);
-                audioCtx.listener.positionZ.setValueAtTime(camera.position.z, audioCtx.currentTime);
-            } else {
-                audioCtx.listener.setPosition(camera.position.x, camera.position.y, camera.position.z);
-            }
-        }
-
-        if (audioCtx && isInsideTank) {
-            const now = audioCtx.currentTime;
-            
-            const targetServoGain = turretDelta > 0.0001 ? Math.min(0.25, turretDelta * 4.0) : 0;
-            turretServoGain.gain.setTargetAtTime(targetServoGain, now, 0.05);
-            turretServoOsc.frequency.setTargetAtTime(80 + turretDelta * 350, now, 0.05);
-            turretServoFilter.frequency.setTargetAtTime(300 + turretDelta * 800, now, 0.05);
-
-            const targetTrackGain = tankSpeedDelta > 0.005 ? Math.min(0.3, tankSpeedDelta * 0.8) : 0;
-            trackRattleGain.gain.setTargetAtTime(targetTrackGain, now, 0.1);
-
-            const targetEngineFreq = 42 + tankSpeedDelta * 60;
-            engineBassOsc.frequency.setTargetAtTime(targetEngineFreq, now, 0.1);
-            engineBassGain.gain.setTargetAtTime(0.1 + tankSpeedDelta * 0.15, now, 0.1);
-        } else if (audioCtx && trackRattleGain && turretServoGain) {
-            turretServoGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
-            trackRattleGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
-            engineBassGain.gain.setTargetAtTime(0.05, audioCtx.currentTime, 0.1);
-        }
-
-        if (isInsideTank) {
-            const activePivot = activeWeapon === 1 ? barrelPivot : mgPivot;
-            const gunOrigin = new THREE.Vector3(0, 0, -4.0).applyMatrix4(activePivot.matrixWorld);
-            const gunDir = new THREE.Vector3(0, 0, -1).applyQuaternion(activePivot.getWorldQuaternion(new THREE.Quaternion()));
-            
-            raycaster.set(gunOrigin, gunDir);
-            const targets = enemyOrb ? [enemyOrb.children[0]] : [];
-            const intersects = raycaster.intersectObjects(targets, true);
-            
-            let impactPoint;
-            if (intersects.length > 0) {
-                impactPoint = intersects[0].point;
-            } else {
-                impactPoint = gunOrigin.clone().add(gunDir.multiplyScalar(300));
+            // ─── Kamera-Shake ────────────────────────────────────
+            if (shakeIntensity > 0.01) {
+                camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.2;
+                camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.2;
+                shakeIntensity *= 0.85;
             }
 
-            const screenCoord = impactPoint.clone().project(camera);
-            const x = (screenCoord.x *  .5 + .5) * window.innerWidth;
-            const y = (screenCoord.y * -.5 + .5) * window.innerHeight;
-
-            if (isFPSMode) {
-                hudEl.style.left = `${x}px`;
-                hudEl.style.top = `${y}px`;
-            } else {
-                crosshairEl.style.left = `${x}px`;
-                crosshairEl.style.top = `${y}px`;
-            }
-        }
-
-        if (enemyOrb) {
-            orbTime += 0.05;
-            const targetPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : playerPos.clone().add(new THREE.Vector3(0, 1, 0));
-            const distToOrb = enemyOrb.position.distanceTo(targetPos);
-            updateThreatSound(distToOrb, enemyOrb.position);
-
-            const dirToTarget = new THREE.Vector3().subVectors(targetPos, enemyOrb.position).normalize();
-            const evasion = new THREE.Vector3(-dirToTarget.z, 0, dirToTarget.x).normalize().multiplyScalar(Math.sin(orbTime * 3) * 0.8);
-
-            enemyOrb.position.add(dirToTarget.multiplyScalar(orbSpeed)).add(evasion);
-            enemyOrb.rotation.y += 0.03;
-
-            if (distToOrb < 4.0) {
-                shakeIntensity = 1.2;
-                respawnOrb();
-            }
-        }
-
-        for (let i = bullets.length - 1; i >= 0; i--) {
-            const b = bullets[i];
-            b.mesh.position.add(b.velocity);
-            b.life--;
-
-            if (enemyOrb && b.mesh.position.distanceTo(enemyOrb.position) < 4.0) {
-                createHitSparks(b.mesh.position);
-                scene.remove(b.mesh);
-                bullets.splice(i, 1);
-                respawnOrb();
-                continue;
+            // ─── Audio (vereinfacht) ─────────────────────────────
+            if (audioCtx && isInsideTank) {
+                const now = audioCtx.currentTime;
+                const turretDelta = Math.abs(currentYaw - targetYaw) + Math.abs(currentPitch - targetPitch);
+                const targetServoGain = turretDelta > 0.0005 ? Math.min(0.25, turretDelta * 6.0) : 0;
+                if (turretServoGain) turretServoGain.gain.setTargetAtTime(targetServoGain, now, 0.05);
+                if (turretServoOsc) turretServoOsc.frequency.setTargetAtTime(80 + turretDelta * 400, now, 0.05);
+                const tankSpeedDelta = Math.abs(speed);
+                if (trackRattleGain) {
+                    const targetTrackGain = tankSpeedDelta > 0.005 ? Math.min(0.3, tankSpeedDelta * 0.8) : 0;
+                    trackRattleGain.gain.setTargetAtTime(targetTrackGain, now, 0.1);
+                }
+                if (engineBassOsc) {
+                    engineBassOsc.frequency.setTargetAtTime(42 + tankSpeedDelta * 60, now, 0.1);
+                }
+                if (engineBassGain) {
+                    engineBassGain.gain.setTargetAtTime(0.1 + tankSpeedDelta * 0.15, now, 0.1);
+                }
             }
 
-            if (b.life <= 0) {
-                scene.remove(b.mesh);
-                bullets.splice(i, 1);
+            // ─── Gegner-Orb ──────────────────────────────────────
+            if (enemyOrb) {
+                orbTime += 0.05;
+                const targetPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : playerPos
+                    .clone().add(new THREE.Vector3(0, 1, 0));
+                const distToOrb = enemyOrb.position.distanceTo(targetPos);
+                if (enemyPanner) {
+                    enemyPanner.positionX.setTargetAtTime(enemyOrb.position.x, audioCtx.currentTime, 0.1);
+                    enemyPanner.positionY.setTargetAtTime(enemyOrb.position.y, audioCtx.currentTime, 0.1);
+                    enemyPanner.positionZ.setTargetAtTime(enemyOrb.position.z, audioCtx.currentTime, 0.1);
+                }
+
+                const dirToTarget = new THREE.Vector3().subVectors(targetPos, enemyOrb.position).normalize();
+                const evasion = new THREE.Vector3(-dirToTarget.z, 0, dirToTarget.x).normalize().multiplyScalar(Math.sin(
+                    orbTime * 3) * 0.8);
+                enemyOrb.position.add(dirToTarget.multiplyScalar(orbSpeed)).add(evasion);
+                enemyOrb.rotation.y += 0.03;
+
+                // Kollision mit Orb => Reset
+                if (distToOrb < 4.0) {
+                    shakeIntensity = 1.2;
+                    respawnOrb();
+                }
+
+                // Treffererkennung für Geschosse
+                for (let i = bullets.length - 1; i >= 0; i--) {
+                    const b = bullets[i];
+                    if (b.mesh.position.distanceTo(enemyOrb.position) < 4.0) {
+                        createHitSparks(b.mesh.position);
+                        scene.remove(b.mesh);
+                        bullets.splice(i, 1);
+                        respawnOrb();
+                        // Lock-Quality steigt bei Treffer leicht
+                        lockQuality = Math.min(1.0, lockQuality + 0.1);
+                        break;
+                    }
+                }
             }
-        }
 
-        for (let i = shells.length - 1; i >= 0; i--) {
-            const s = shells[i];
-            s.mesh.position.add(s.vel);
-            s.vel.y -= 0.01; 
-            s.mesh.rotation.x += s.rotVel.x;
-            s.mesh.rotation.y += s.rotVel.y;
-            s.life--;
-
-            if (s.life <= 0 || s.mesh.position.y < 0) {
-                scene.remove(s.mesh);
-                shells.splice(i, 1);
+            // ─── Geschosse aktualisieren ──────────────────────
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                b.mesh.position.add(b.velocity);
+                b.life--;
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    bullets.splice(i, 1);
+                }
             }
-        }
 
-        for (let i = hitSparks.length - 1; i >= 0; i--) {
-            const sp = hitSparks[i];
-            sp.mesh.position.add(sp.vel);
-            sp.mesh.scale.multiplyScalar(0.9);
-            sp.life--;
-
-            if (sp.life <= 0) {
-                scene.remove(sp.mesh);
-                hitSparks.splice(i, 1);
+            // ─── Hülsen aktualisieren (Pool) ──────────────────
+            for (let s of shellPool) {
+                if (!s.active) continue;
+                s.mesh.position.add(s.vel);
+                s.vel.y -= 0.015;
+                s.mesh.rotation.x += s.rotVel.x;
+                s.mesh.rotation.y += s.rotVel.y;
+                s.life--;
+                if (s.life <= 0 || s.mesh.position.y < 0) {
+                    s.active = false;
+                    s.mesh.visible = false;
+                }
             }
+
+            // ─── Funken aktualisieren (Pool) ──────────────────
+            for (let s of sparkPool) {
+                if (!s.active) continue;
+                s.mesh.position.add(s.vel);
+                s.mesh.scale.multiplyScalar(0.92);
+                s.life--;
+                if (s.life <= 0) {
+                    s.active = false;
+                    s.mesh.visible = false;
+                }
+            }
+
+            // ─── Mündungsfeuer ──────────────────────────────────
+            flashSprite.material.opacity *= 0.7;
+
+            // ─── Render ──────────────────────────────────────────
+            composer.render();
         }
 
-        flashSprite.material.opacity *= 0.7;
-        if (shakeIntensity > 0.01) { 
-            camera.position.x += (Math.random()-0.5) * shakeIntensity; 
-            camera.position.y += (Math.random()-0.5) * shakeIntensity; 
-            shakeIntensity *= 0.8; 
-        }
+        animate();
 
-        composer.render();
-    }
-    animate();
+        // ─── RESIZE ──────────────────────────────────────────────
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
 
-    window.addEventListener('resize', () => { 
-        camera.aspect = window.innerWidth / window.innerHeight; 
-        camera.updateProjectionMatrix(); 
-        renderer.setSize(window.innerWidth, window.innerHeight); 
-        composer.setSize(window.innerWidth, window.innerHeight); 
-    });
-</script>
+        // ─── START ──────────────────────────────────────────────
+        console.log('🐆 Gepard Immersion Update geladen – mit dynamischem Fadenkreuz, Trägheit & Recoil');
+    </script>
 </body>
 </html>

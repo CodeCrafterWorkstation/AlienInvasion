@@ -256,6 +256,7 @@
         const keys = { w: false, a: false, s: false, d: false };
         const prevGamepadButtons = {};
         const bullets = [];
+        const miniOrbs = [];
         let enemyOrb = null;
         let orbSpeed = 1.8;
         let orbTime = 0;
@@ -778,6 +779,45 @@
             scene.add(group);
             return group;
         }
+
+        function spawnMiniOrbs(pos, impactVel) {
+            for (let i = 0; i < 6; i++) {
+                const mat = new THREE.MeshStandardMaterial({
+                    color: 0x00f0ff,
+                    metalness: 0.9,
+                    roughness: 0.1,
+                    emissive: 0x004466
+                });
+                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 16), mat);
+                // Mini-Orbs starten nah beieinander
+                mesh.position.copy(pos).add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2
+                ));
+
+                // Erben den Rückstoß-Impuls + kleine Eigenstreuung
+                const vel = impactVel.clone().add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.5,
+                    (Math.random() - 0.5) * 0.5,
+                    (Math.random() - 0.5) * 0.5
+                ));
+
+                scene.add(mesh);
+                miniOrbs.push({ mesh, vel, life: 180, shot: false }); // Etwas längere Lebensdauer
+            }
+        }
+
+        function createMiniExplosion(pos, color = 0x00f0ff) {
+            for (let i = 0; i < 8; i++) {
+                const sp = getSpark();
+                sp.mesh.position.copy(pos);
+                sp.mesh.material.color.setHex(color);
+                sp.vel.set((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2);
+                sp.life = 15;
+            }
+        }
+
         enemyOrb = createEnemyOrb();
 
         function createUfoPrototype() {
@@ -1475,12 +1515,59 @@
                     const b = bullets[i];
                     if (b.mesh.position.distanceTo(enemyOrb.position) < 4.0) {
                         createHitSparks(b.mesh.position);
+
+                        // Starker Rückstoß für die Trümmer
+                        const recoil = b.velocity.clone().normalize().multiplyScalar(2.2);
+                        spawnMiniOrbs(enemyOrb.position, recoil);
+
                         scene.remove(b.mesh);
                         bullets.splice(i, 1);
                         respawnOrb();
                         lockQuality = Math.min(1.0, lockQuality + 0.1);
                         break;
                     }
+                }
+            }
+
+            // Mini-Orbs Update
+            for (let i = miniOrbs.length - 1; i >= 0; i--) {
+                const mo = miniOrbs[i];
+
+                const targetPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : playerPos.clone().add(new THREE.Vector3(0, 1, 0));
+                const toTarget = new THREE.Vector3().subVectors(targetPos, mo.mesh.position).normalize();
+
+                // Flugverhalten: Mischung aus Rückstoß-Trägheit und aggressivem Angriff
+                mo.vel.add(toTarget.multiplyScalar(0.025));
+                mo.mesh.position.add(mo.vel);
+                mo.vel.multiplyScalar(0.975);
+
+                mo.life--;
+
+                // Kollision mit Spieler/Panzer
+                if (mo.mesh.position.distanceTo(targetPos) < 2.5) {
+                    triggerPlayerTakeHit();
+                    mo.life = 0;
+                    mo.shot = false;
+                }
+
+                // Mini-Orbs lassen sich abschießen
+                for (let j = bullets.length - 1; j >= 0; j--) {
+                    const b = bullets[j];
+                    if (b.mesh.position.distanceTo(mo.mesh.position) < 1.8) {
+                        createHitSparks(mo.mesh.position); // Feedback für Treffer
+                        scene.remove(b.mesh);
+                        bullets.splice(j, 1);
+                        mo.life = 0;
+                        mo.shot = true;
+                        break;
+                    }
+                }
+
+                if (mo.life <= 0) {
+                    // Nicht einfach verschwinden: Zerplatzen mit Partikeln
+                    createMiniExplosion(mo.mesh.position, mo.shot ? 0xffffff : 0x00f0ff);
+                    scene.remove(mo.mesh);
+                    miniOrbs.splice(i, 1);
                 }
             }
 

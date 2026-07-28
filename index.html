@@ -780,16 +780,6 @@
         }
         enemyOrb = createEnemyOrb();
 
-        function respawnOrb() {
-            const angle = Math.random() * Math.PI * 2;
-            const distance = 500 + Math.random() * 300;
-            enemyOrb.position.x = Math.cos(angle) * distance;
-            enemyOrb.position.z = Math.sin(angle) * distance;
-            enemyOrb.position.y = 30 + Math.random() * 40;
-            orbTime = 0;
-        }
-        respawnOrb();
-
         function createUfoPrototype() {
             const group = new THREE.Group();
             const ufoMat = new THREE.MeshStandardMaterial({ color: 0x888899, metalness: 0.9, roughness: 0.2, envMap: envCubeMap });
@@ -799,18 +789,43 @@
             const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
             dome.position.y = 0.6;
             group.add(dome);
-            const ring = new THREE.Mesh(
-                new THREE.RingGeometry(6.2, 6.8, 32),
-                new THREE.MeshBasicMaterial({ color: 0xff00aa, side: THREE.DoubleSide })
-            );
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xff00aa, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(new THREE.RingGeometry(6.2, 6.8, 32), ringMat);
             ring.rotation.x = Math.PI / 2;
             ring.position.y = -0.6;
             group.add(ring);
+
+            const launchLight = new THREE.PointLight(0xff00aa, 0, 40);
+            launchLight.position.y = -1;
+            group.add(launchLight);
+
             group.position.set(120, 80, -150);
             scene.add(group);
-            return group;
+
+            return { group, ringMat, launchLight };
         }
-        const ufoPrototype = createUfoPrototype();
+        const ufoData = createUfoPrototype();
+        const ufoPrototype = ufoData.group;
+
+        function respawnOrb() {
+            if (ufoPrototype) {
+                // Launch from the bottom of the UFO
+                enemyOrb.position.copy(ufoPrototype.position);
+                enemyOrb.position.y -= 2.0;
+
+                // Visual feedback: UFO ring flashes when launching
+                ufoData.ringMat.color.setHex(0xffffff);
+                ufoData.launchLight.intensity = 15;
+            } else {
+                const angle = Math.random() * Math.PI * 2;
+                const distance = 500 + Math.random() * 300;
+                enemyOrb.position.x = Math.cos(angle) * distance;
+                enemyOrb.position.z = Math.sin(angle) * distance;
+                enemyOrb.position.y = 30 + Math.random() * 40;
+            }
+            orbTime = 0;
+        }
+        respawnOrb();
 
         function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15) {
             const group = new THREE.Group();
@@ -1189,10 +1204,14 @@
 
                 // Leichtes Flackern
                 ufoPrototype.children.forEach(child => {
-                    if (child.material) {
+                    if (child.material && child !== ufoData.ringMat) {
                         child.material.emissiveIntensity = 2.0 + (Math.random() - 0.5) * 1.0;
                     }
                 });
+
+                // Abklingeffekt für Launch-Flash
+                ufoData.ringMat.color.lerp(new THREE.Color(0xff00aa), 0.1);
+                ufoData.launchLight.intensity *= 0.85;
             }
 
             mgMuzzleLight.intensity *= 0.6;

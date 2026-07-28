@@ -260,11 +260,13 @@
         let enemyOrb = null;
         let orbSpeed = 1.8;
         let orbTime = 0;
+        let destroyedOrbsCount = 0;
+        let atomicBomb = null;
 
         const shellPool = [];
         const sparkPool = [];
         const MAX_SHELLS = 80;
-        const MAX_SPARKS = 120;
+        const MAX_SPARKS = 3000; // Massive increase for dense clouds
 
         function initPools() {
             for (let i = 0; i < MAX_SHELLS; i++) {
@@ -276,12 +278,17 @@
                 shellPool.push({ mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 0, active: false });
             }
             for (let i = 0; i < MAX_SPARKS; i++) {
-                const geo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
-                const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+                const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+                const mat = new THREE.MeshBasicMaterial({
+                    color: 0x00ffff,
+                    transparent: true,
+                    opacity: 1.0,
+                    depthWrite: false // Helps with overlapping transparent clouds
+                });
                 const mesh = new THREE.Mesh(geo, mat);
                 mesh.visible = false;
                 scene.add(mesh);
-                sparkPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false });
+                sparkPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false, type: 'default' });
             }
         }
 
@@ -309,15 +316,19 @@
                     s.active = true;
                     s.mesh.visible = true;
                     s.life = 20;
+                    s.type = 'default';
                     s.mesh.scale.set(1, 1, 1);
+                    s.mesh.material.opacity = 1.0;
+                    s.mesh.material.depthWrite = true;
                     return s;
                 }
             }
-            const geo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
-            const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+            // Fallback if pool exhausted
+            const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true });
             const mesh = new THREE.Mesh(geo, mat);
             scene.add(mesh);
-            const s = { mesh, vel: new THREE.Vector3(), life: 20, active: true };
+            const s = { mesh, vel: new THREE.Vector3(), life: 20, active: true, type: 'default' };
             sparkPool.push(s);
             return s;
         }
@@ -1383,6 +1394,159 @@
         const baseCamOffset = new THREE.Vector3(0, 4.5, 12);
         let currentTiltX = 0, currentTiltZ = 0;
 
+        function spawnAtomicBomb() {
+            // Larger, brighter spiked core
+            const geometry = new THREE.IcosahedronGeometry(8, 1); // Bigger
+            const material = new THREE.MeshStandardMaterial({
+                color: 0x00ff44,
+                emissive: 0x00ff44,
+                emissiveIntensity: 5,
+                flatShading: true
+            });
+            atomicBomb = new THREE.Mesh(geometry, material);
+            const light = new THREE.PointLight(0x00ff44, 15, 150);
+            atomicBomb.add(light);
+
+            atomicBomb.position.copy(ufoData.group.position);
+            atomicBomb.position.y -= 10;
+            scene.add(atomicBomb);
+
+            // Ominous Falling & Siren Sound
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+
+                // Falling Whistle
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.exponentialRampToValueAtTime(80, now + 4);
+                g.gain.setValueAtTime(0, now);
+                g.gain.linearRampToValueAtTime(0.3, now + 0.5);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 4.5);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 4.5);
+
+                // Civil Defense Siren
+                for(let i=0; i<3; i++) {
+                    const sOsc = audioCtx.createOscillator();
+                    const sG = audioCtx.createGain();
+                    sOsc.type = 'sine';
+                    const startTime = now + i * 1.5;
+                    sOsc.frequency.setValueAtTime(300, startTime);
+                    sOsc.frequency.exponentialRampToValueAtTime(600, startTime + 0.6);
+                    sOsc.frequency.exponentialRampToValueAtTime(300, startTime + 1.2);
+                    sG.gain.setValueAtTime(0, startTime);
+                    sG.gain.linearRampToValueAtTime(0.2, startTime + 0.1);
+                    sG.gain.linearRampToValueAtTime(0, startTime + 1.4);
+                    sOsc.connect(sG);
+                    sG.connect(audioCtx.destination);
+                    sOsc.start(startTime);
+                    sOsc.stop(startTime + 1.5);
+                }
+            }
+        }
+
+        function triggerNuke(pos) {
+            // 1. Massive Green Flash
+            const flash = document.createElement('div');
+            flash.style.position = 'fixed';
+            flash.style.top = '0';
+            flash.style.left = '0';
+            flash.style.width = '100vw';
+            flash.style.height = '100vh';
+            flash.style.backgroundColor = '#00ff66';
+            flash.style.zIndex = '9999';
+            flash.style.opacity = '1';
+            flash.style.pointerEvents = 'none';
+            flash.style.mixBlendMode = 'screen';
+            document.body.appendChild(flash);
+
+            let flashOp = 1.0;
+            const fade = setInterval(() => {
+                flashOp -= 0.012; // Slower fade
+                flash.style.opacity = flashOp;
+                if (flashOp <= 0) {
+                    clearInterval(fade);
+                    document.body.removeChild(flash);
+                }
+            }, 16);
+
+            // 2. Mushroom Cloud (Massive Shrapnel)
+            // Stems (Column) - Thick core of the cloud
+            for (let i = 0; i < 500; i++) {
+                const sp = getSpark();
+                sp.type = 'nuke';
+                sp.mesh.position.copy(pos);
+                sp.mesh.material.color.setHex(0x22ee66);
+                sp.mesh.material.opacity = 0.7;
+                sp.mesh.material.depthWrite = false;
+                // Vertical column
+                sp.vel.set((Math.random()-0.5)*5, 2 + Math.random()*25, (Math.random()-0.5)*5);
+                sp.life = 500 + Math.random()*300;
+                const s = 80 + Math.random()*120; // Massive scale for cloud look
+                sp.mesh.scale.set(s,s,s);
+            }
+            // Cap (The actual Mushroom Head)
+            for (let i = 0; i < 1000; i++) {
+                const sp = getSpark();
+                sp.type = 'nuke';
+                sp.mesh.position.copy(pos).add(new THREE.Vector3(0, 40, 0));
+                sp.mesh.material.color.setHex(Math.random() > 0.4 ? 0x00ff44 : 0xccffdd);
+                sp.mesh.material.opacity = 0.6;
+                sp.mesh.material.depthWrite = false;
+                const ang = Math.random() * Math.PI * 2;
+                const dist = 5 + Math.random() * 60;
+                sp.vel.set(Math.cos(ang)*dist, 5 + Math.random()*12, Math.sin(ang)*dist);
+                sp.life = 600 + Math.random()*400;
+                const s = 120 + Math.random()*180; // Even bigger for the cap
+                sp.mesh.scale.set(s,s,s);
+            }
+
+            // 3. Shockwave & Sound
+            shakeIntensity = 35.0;
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                // Bass Blast
+                const boom = audioCtx.createOscillator();
+                const boomG = audioCtx.createGain();
+                boom.type = 'sine';
+                boom.frequency.setValueAtTime(60, now);
+                boom.frequency.exponentialRampToValueAtTime(5, now + 5);
+                boomG.gain.setValueAtTime(6, now);
+                boomG.gain.exponentialRampToValueAtTime(0.001, now + 6);
+                boom.connect(boomG);
+                boomG.connect(audioCtx.destination);
+                boom.start(now);
+                boom.stop(now + 6);
+
+                // Radiation Sizzle (Noise)
+                const noise = audioCtx.createBufferSource();
+                const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 6, audioCtx.sampleRate);
+                const d = noiseBuf.getChannelData(0);
+                for (let i = 0; i < d.length; i++) {
+                    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 2.5));
+                }
+                noise.buffer = noiseBuf;
+                const nG = audioCtx.createGain();
+                nG.gain.setValueAtTime(3, now);
+                nG.gain.exponentialRampToValueAtTime(0.001, now + 6);
+                noise.connect(nG);
+                nG.connect(audioCtx.destination);
+                noise.start(now);
+            }
+
+            // Intense damage
+            const dToPlayer = playerPos.distanceTo(pos);
+            if (dToPlayer < 120) {
+                for(let i=0; i<5; i++) {
+                    setTimeout(triggerPlayerTakeHit, i * 250);
+                }
+            }
+        }
+
         function animate() {
             requestAnimationFrame(animate);
 
@@ -1722,11 +1886,8 @@
                     const b = bullets[i];
                     if (b.mesh.position.distanceTo(enemyOrb.position) < 4.0) {
                         createHitSparks(b.mesh.position);
-
-                        // Starker Rückstoß für die Trümmer
                         const recoil = b.velocity.clone().normalize().multiplyScalar(2.2);
                         spawnMiniOrbs(enemyOrb.position, recoil);
-
                         scene.remove(b.mesh);
                         bullets.splice(i, 1);
                         respawnOrb();
@@ -1736,47 +1897,88 @@
                 }
             }
 
+            // Update Atomic Bomb
+            if (atomicBomb) {
+                atomicBomb.position.y -= 0.45; // Slow ominous descent
+                atomicBomb.rotation.y += 0.05;
+                atomicBomb.rotation.z += 0.03;
+
+                // Pulsing green glow
+                const glow = 2 + Math.sin(Date.now() * 0.015) * 1.5;
+                atomicBomb.material.emissiveIntensity = glow;
+
+                if (atomicBomb.position.y <= 1.5) {
+                    triggerNuke(atomicBomb.position.clone());
+                    scene.remove(atomicBomb);
+                    atomicBomb = null;
+                }
+            }
+
             // Mini-Orbs Update
             for (let i = miniOrbs.length - 1; i >= 0; i--) {
                 const mo = miniOrbs[i];
-
                 const targetPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : playerPos.clone().add(new THREE.Vector3(0, 1, 0));
                 const toTarget = new THREE.Vector3().subVectors(targetPos, mo.mesh.position).normalize();
 
-                // Flugverhalten: Mischung aus Rückstoß-Trägheit und aggressivem Angriff
                 mo.vel.add(toTarget.multiplyScalar(0.025));
                 mo.mesh.position.add(mo.vel);
                 mo.vel.multiplyScalar(0.975);
 
-                // Mini-Orbs bleiben jetzt aktiv, bis sie abgeschossen werden oder den Spieler treffen
-
-                // Kollision mit Spieler/Panzer
                 if (mo.mesh.position.distanceTo(targetPos) < 2.5) {
                     triggerPlayerTakeHit();
-                    // Visuelles Feedback beim Einschlag (rote Explosion)
                     createMiniExplosion(mo.mesh.position, 0xff3300);
                     mo.life = 0;
                     mo.shot = false;
                 }
 
-                // Mini-Orbs lassen sich abschießen
                 for (let j = bullets.length - 1; j >= 0; j--) {
                     const b = bullets[j];
                     if (b.mesh.position.distanceTo(mo.mesh.position) < 1.8) {
-                        createHitSparks(mo.mesh.position); // Feedback für Treffer
+                        createHitSparks(mo.mesh.position);
                         scene.remove(b.mesh);
                         bullets.splice(j, 1);
                         mo.life = 0;
                         mo.shot = true;
+                        destroyedOrbsCount++;
+                        if (destroyedOrbsCount % 10 === 0 && !atomicBomb) {
+                            spawnAtomicBomb();
+                        }
                         break;
                     }
                 }
 
                 if (mo.life <= 0) {
-                    // Finale Zerstörung mit Partikeln
                     createMiniExplosion(mo.mesh.position, mo.shot ? 0xffffff : 0x00f0ff);
                     scene.remove(mo.mesh);
                     miniOrbs.splice(i, 1);
+                }
+            }
+
+            // Sparks Update (Consolidated)
+            for (let s of sparkPool) {
+                if (!s.active) continue;
+                s.mesh.position.add(s.vel);
+
+                if (s.type === 'nuke') {
+                    // Mushroom cloud physics: expand fast, then freeze/linger, then rise
+                    if (s.life > 450) {
+                        s.vel.multiplyScalar(0.90); // Hard braking to form the shape
+                        s.mesh.scale.multiplyScalar(1.01); // Billowing growth
+                    } else {
+                        s.vel.y += 0.01; // Extremely slow rising
+                        s.vel.x *= 0.995;
+                        s.vel.z *= 0.995;
+                        s.mesh.scale.multiplyScalar(0.998);
+                        s.mesh.material.opacity *= 0.996; // Very slow fade out
+                    }
+                } else {
+                    s.vel.y -= 0.05; // Gravity for regular sparks
+                }
+
+                s.life--;
+                if (s.life <= 0) {
+                    s.active = false;
+                    s.mesh.visible = false;
                 }
             }
 
@@ -1798,17 +2000,6 @@
                 s.mesh.rotation.y += s.rotVel.y;
                 s.life--;
                 if (s.life <= 0 || s.mesh.position.y < 0) {
-                    s.active = false;
-                    s.mesh.visible = false;
-                }
-            }
-
-            for (let s of sparkPool) {
-                if (!s.active) continue;
-                s.mesh.position.add(s.vel);
-                s.mesh.scale.multiplyScalar(0.92);
-                s.life--;
-                if (s.life <= 0) {
                     s.active = false;
                     s.mesh.visible = false;
                 }

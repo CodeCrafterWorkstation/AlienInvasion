@@ -278,12 +278,13 @@
                 shellPool.push({ mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 0, active: false });
             }
             for (let i = 0; i < MAX_SPARKS; i++) {
-                const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+                // Icosahedron instead of Box for a rounder, more organic cloud look
+                const geo = new THREE.IcosahedronGeometry(0.1, 1);
                 const mat = new THREE.MeshBasicMaterial({
                     color: 0x00ffff,
                     transparent: true,
                     opacity: 1.0,
-                    depthWrite: false // Helps with overlapping transparent clouds
+                    depthWrite: false
                 });
                 const mesh = new THREE.Mesh(geo, mat);
                 mesh.visible = false;
@@ -1481,13 +1482,17 @@
                 sp.type = 'nuke';
                 sp.mesh.position.copy(pos);
                 sp.mesh.material.color.setHex(0x22ee66);
-                sp.mesh.material.opacity = 0.7;
+                sp.mesh.material.opacity = 0.6;
                 sp.mesh.material.depthWrite = false;
-                // Vertical column
+                // Random rotation for organic look
+                sp.mesh.rotation.set(Math.random()*6, Math.random()*6, Math.random()*6);
+
                 sp.vel.set((Math.random()-0.5)*5, 2 + Math.random()*25, (Math.random()-0.5)*5);
                 sp.life = 500 + Math.random()*300;
-                const s = 80 + Math.random()*120; // Massive scale for cloud look
-                sp.mesh.scale.set(s,s,s);
+
+                // Non-uniform scaling (stretched vertically for the stem)
+                const s = 70 + Math.random()*100;
+                sp.mesh.scale.set(s * 0.8, s * 1.5, s * 0.8);
             }
             // Cap (The actual Mushroom Head)
             for (let i = 0; i < 1000; i++) {
@@ -1495,14 +1500,18 @@
                 sp.type = 'nuke';
                 sp.mesh.position.copy(pos).add(new THREE.Vector3(0, 40, 0));
                 sp.mesh.material.color.setHex(Math.random() > 0.4 ? 0x00ff44 : 0xccffdd);
-                sp.mesh.material.opacity = 0.6;
+                sp.mesh.material.opacity = 0.5;
                 sp.mesh.material.depthWrite = false;
+                sp.mesh.rotation.set(Math.random()*6, Math.random()*6, Math.random()*6);
+
                 const ang = Math.random() * Math.PI * 2;
                 const dist = 5 + Math.random() * 60;
                 sp.vel.set(Math.cos(ang)*dist, 5 + Math.random()*12, Math.sin(ang)*dist);
                 sp.life = 600 + Math.random()*400;
-                const s = 120 + Math.random()*180; // Even bigger for the cap
-                sp.mesh.scale.set(s,s,s);
+
+                // Non-uniform scaling (flatter, wider for the cap)
+                const s = 110 + Math.random()*160;
+                sp.mesh.scale.set(s * 1.4, s * 0.7, s * 1.4);
             }
 
             // 3. Shockwave & Sound

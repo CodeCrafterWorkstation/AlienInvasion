@@ -782,10 +782,10 @@
 
         function respawnOrb() {
             const angle = Math.random() * Math.PI * 2;
-            const distance = 200 + Math.random() * 80;
+            const distance = 500 + Math.random() * 300;
             enemyOrb.position.x = Math.cos(angle) * distance;
             enemyOrb.position.z = Math.sin(angle) * distance;
-            enemyOrb.position.y = 20 + Math.random() * 30;
+            enemyOrb.position.y = 30 + Math.random() * 40;
             orbTime = 0;
         }
         respawnOrb();
@@ -1159,8 +1159,46 @@
 
             planetGroup.rotation.y += 0.001;
             if (ufoPrototype) {
-                ufoPrototype.position.y = 80 + Math.sin(Date.now() * 0.002) * 5;
-                ufoPrototype.rotation.y += 0.01;
+                const t = Date.now() * 0.001;
+
+                // Physikalisch unmöglicher Zick-Zack-Kurs (nicht-lineare Beschleunigung)
+                // Nutzt sign und pow um extreme Rucke zu erzeugen
+                const snapX = Math.sign(Math.sin(t * 0.8)) * Math.pow(Math.abs(Math.sin(t * 0.8)), 0.1) * 450;
+                const snapZ = Math.sign(Math.cos(t * 0.5)) * Math.pow(Math.abs(Math.cos(t * 0.5)), 0.1) * 350 - 500;
+
+                // Erzeugt abrupte "Quantensprüngen" (Teleportation)
+                if (Math.random() > 0.985) {
+                    ufoPrototype.position.set(
+                        (Math.random() - 0.5) * 1200,
+                        150 + Math.random() * 250,
+                        -200 - Math.random() * 900
+                    );
+                    ufoPrototype.scale.set(0.05, 15, 0.05); // Extreme Verzerrung beim Warp
+                } else {
+                    // Schnelles Lerping zu den "Snap"-Punkten ohne Trägheit
+                    ufoPrototype.position.x = THREE.MathUtils.lerp(ufoPrototype.position.x, snapX, 0.25);
+                    ufoPrototype.position.z = THREE.MathUtils.lerp(ufoPrototype.position.z, snapZ, 0.25);
+                    ufoPrototype.position.y = 160 + Math.sin(t * 6) * 100;
+                    ufoPrototype.scale.lerp(new THREE.Vector3(1, 1, 1), 0.15);
+                }
+
+                // Rotationen: Schnapp-Bewegungen statt sanfter Drehung
+                ufoPrototype.rotation.y += 0.5;
+                if (Math.floor(t * 12) % 2 === 0) {
+                    ufoPrototype.rotation.x = (Math.random() - 0.5) * 2;
+                    ufoPrototype.rotation.z = (Math.random() - 0.5) * 2;
+                }
+
+                // Visueller Glitch: Hochfrequentes Zittern
+                ufoPrototype.position.x += (Math.random() - 0.5) * 10;
+                ufoPrototype.position.y += (Math.random() - 0.5) * 10;
+
+                // Emissive Flackern
+                ufoPrototype.children.forEach(child => {
+                    if (child.material) {
+                        child.material.emissiveIntensity = 1 + Math.random() * 4;
+                    }
+                });
             }
 
             mgMuzzleLight.intensity *= 0.6;

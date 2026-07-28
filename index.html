@@ -804,7 +804,7 @@
                 ));
 
                 scene.add(mesh);
-                miniOrbs.push({ mesh, vel, life: 180, shot: false }); // Etwas längere Lebensdauer
+                miniOrbs.push({ mesh, vel, life: 1000, shot: false }); // Sehr hohe Lebensdauer
             }
         }
 
@@ -1541,11 +1541,13 @@
                 mo.mesh.position.add(mo.vel);
                 mo.vel.multiplyScalar(0.975);
 
-                mo.life--;
+                // Mini-Orbs bleiben jetzt aktiv, bis sie abgeschossen werden oder den Spieler treffen
 
                 // Kollision mit Spieler/Panzer
                 if (mo.mesh.position.distanceTo(targetPos) < 2.5) {
                     triggerPlayerTakeHit();
+                    // Visuelles Feedback beim Einschlag (rote Explosion)
+                    createMiniExplosion(mo.mesh.position, 0xff3300);
                     mo.life = 0;
                     mo.shot = false;
                 }
@@ -1564,7 +1566,7 @@
                 }
 
                 if (mo.life <= 0) {
-                    // Nicht einfach verschwinden: Zerplatzen mit Partikeln
+                    // Finale Zerstörung mit Partikeln
                     createMiniExplosion(mo.mesh.position, mo.shot ? 0xffffff : 0x00f0ff);
                     scene.remove(mo.mesh);
                     miniOrbs.splice(i, 1);

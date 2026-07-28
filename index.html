@@ -546,77 +546,110 @@
                 if (gp && gp.vibrationActuator) {
                     gp.vibrationActuator.playEffect("dual-rumble", {
                         startDelay: 0,
-                        duration: 450,
+                        duration: 500,
                         weakMagnitude: 1.0,
                         strongMagnitude: 1.0
                     });
                 }
             }
 
-            shakeIntensity = 2.8;
-            targetYaw += (Math.random() - 0.5) * 0.4;
-            targetPitch += (Math.random() - 0.5) * 0.3;
-            recoilPitch += 6.0;
+            shakeIntensity = 3.5;
+            targetYaw += (Math.random() - 0.5) * 0.5;
+            targetPitch += (Math.random() - 0.5) * 0.4;
+            recoilPitch += 8.0;
 
             if (audioCtx) {
                 const now = audioCtx.currentTime;
 
-                // Explosion Boom (Low Frequency)
+                // 1. Concussive Sub-Boom (The "Rums")
                 const boom = audioCtx.createOscillator();
                 const boomGain = audioCtx.createGain();
-                boom.type = 'triangle';
-                boom.frequency.setValueAtTime(100, now);
-                boom.frequency.exponentialRampToValueAtTime(20, now + 0.4);
-                boomGain.gain.setValueAtTime(1.5, now);
-                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                boom.type = 'sine';
+                boom.frequency.setValueAtTime(55, now);
+                boom.frequency.exponentialRampToValueAtTime(10, now + 0.7);
+                boomGain.gain.setValueAtTime(3.5, now);
+                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
                 boom.connect(boomGain);
                 boomGain.connect(audioCtx.destination);
                 boom.start(now);
-                boom.stop(now + 0.5);
+                boom.stop(now + 0.8);
 
-                // Explosion Crackle (Filtered Noise)
+                // 2. Metallic Impact Crush (Distorted Sawtooth)
+                const crush = audioCtx.createOscillator();
+                const crushGain = audioCtx.createGain();
+                crush.type = 'sawtooth';
+                crush.frequency.setValueAtTime(160, now);
+                crush.frequency.exponentialRampToValueAtTime(25, now + 0.3);
+                crushGain.gain.setValueAtTime(0.7, now);
+                crushGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                const crushFilter = audioCtx.createBiquadFilter();
+                crushFilter.type = 'lowpass';
+                crushFilter.frequency.setValueAtTime(1200, now);
+                crush.connect(crushFilter);
+                crushFilter.connect(crushGain);
+                crushGain.connect(audioCtx.destination);
+                crush.start(now);
+                crush.stop(now + 0.35);
+
+                // 3. Shrapnel Storm (Sharp Metal Pings & Tearing)
+                for (let i = 0; i < 15; i++) {
+                    const sDelay = Math.random() * 0.25;
+                    const shrap = audioCtx.createOscillator();
+                    const shrapG = audioCtx.createGain();
+                    shrap.type = Math.random() > 0.6 ? 'triangle' : 'sine';
+                    shrap.frequency.setValueAtTime(2500 + Math.random() * 5000, now + sDelay);
+                    shrap.frequency.exponentialRampToValueAtTime(800, now + sDelay + 0.04);
+                    shrapG.gain.setValueAtTime(0, now);
+                    shrapG.gain.setValueAtTime(0.25, now + sDelay);
+                    shrapG.gain.exponentialRampToValueAtTime(0.001, now + sDelay + 0.08);
+                    shrap.connect(shrapG);
+                    shrapG.connect(audioCtx.destination);
+                    shrapG.connect(masterReverb);
+                    shrap.start(now + sDelay);
+                    shrap.stop(now + sDelay + 0.12);
+                }
+
+                // 4. Concussive White Noise (The blast wave & debris)
                 const noise = audioCtx.createBufferSource();
-                const dur = 0.6;
+                const dur = 1.2;
                 const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
                 const d = noiseBuf.getChannelData(0);
                 for (let i = 0; i < d.length; i++) {
-                    d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.15));
+                    const env = Math.exp(-i / (audioCtx.sampleRate * 0.18));
+                    d[i] = (Math.random() * 2 - 1) * env;
+                    if (Math.random() > 0.97) d[i] *= 4.5; // Violent shrapnel "hits"
                 }
                 noise.buffer = noiseBuf;
-
                 const noiseFilter = audioCtx.createBiquadFilter();
                 noiseFilter.type = 'lowpass';
-                noiseFilter.frequency.setValueAtTime(1200, now);
-                noiseFilter.frequency.exponentialRampToValueAtTime(100, now + 0.5);
-
+                noiseFilter.frequency.setValueAtTime(3000, now);
+                noiseFilter.frequency.exponentialRampToValueAtTime(50, now + 0.8);
                 const noiseGain = audioCtx.createGain();
-                noiseGain.gain.setValueAtTime(1.2, now);
+                noiseGain.gain.setValueAtTime(2.0, now);
                 noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
                 noise.connect(noiseFilter);
                 noiseFilter.connect(noiseGain);
                 noiseGain.connect(audioCtx.destination);
-                noiseGain.connect(masterReverb);
                 noise.start(now);
 
                 if (vehicleFilter) {
-                    vehicleFilter.frequency.setValueAtTime(150, now);
-                    vehicleFilter.frequency.exponentialRampToValueAtTime(isFPSMode ? 850 : 5000, now + 2.2);
+                    vehicleFilter.frequency.setValueAtTime(50, now); // Concussive muffling
+                    vehicleFilter.frequency.exponentialRampToValueAtTime(isFPSMode ? 850 : 5000, now + 3.2);
                 }
             }
 
-            document.body.style.backgroundColor = '#ff0033';
+            document.body.style.backgroundColor = '#ff0000';
             const glitchOverlay = document.getElementById('glitch-overlay');
             const warningText = document.getElementById('warning-text');
             glitchOverlay.style.opacity = '1';
             warningText.style.opacity = '1';
 
-            setTimeout(() => { document.body.style.backgroundColor = '#000'; }, 60);
+            setTimeout(() => { document.body.style.backgroundColor = '#000'; }, 80);
             setTimeout(() => { 
-                glitchOverlay.style.opacity = '0.3'; 
+                glitchOverlay.style.opacity = '0.4';
                 warningText.style.opacity = '0';
-            }, 150);
-            setTimeout(() => { glitchOverlay.style.opacity = '0'; }, 300);
+            }, 200);
+            setTimeout(() => { glitchOverlay.style.opacity = '0'; }, 500);
         }
 
         function playShotSound(type) {
@@ -823,6 +856,42 @@
         }
 
         function createMiniExplosion(pos, color = 0x00f0ff) {
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                const panner = audioCtx.createPanner();
+                panner.panningModel = 'HRTF';
+                panner.positionX.setValueAtTime(pos.x, now);
+                panner.positionY.setValueAtTime(pos.y, now);
+                panner.positionZ.setValueAtTime(pos.z, now);
+                panner.connect(audioCtx.destination);
+                panner.connect(masterReverb);
+
+                // Small pop/crack
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(150 + Math.random() * 100, now);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.1);
+                g.gain.setValueAtTime(0.3, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.connect(g);
+                g.connect(panner);
+                osc.start(now);
+                osc.stop(now + 0.1);
+
+                // High pitch "metal" tinkle
+                const tinkle = audioCtx.createOscillator();
+                const tinkleG = audioCtx.createGain();
+                tinkle.type = 'sine';
+                tinkle.frequency.setValueAtTime(2000 + Math.random() * 2000, now);
+                tinkleG.gain.setValueAtTime(0.15, now);
+                tinkleG.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                tinkle.connect(tinkleG);
+                tinkleG.connect(panner);
+                tinkle.start(now);
+                tinkle.stop(now + 0.05);
+            }
+
             for (let i = 0; i < 8; i++) {
                 const sp = getSpark();
                 sp.mesh.position.copy(pos);

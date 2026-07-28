@@ -558,6 +558,20 @@
             targetPitch += (Math.random() - 0.5) * 0.4;
             recoilPitch += 8.0;
 
+            // Visual Shrapnel Burst (Debris from hull)
+            const hullPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : camera.position.clone();
+            for (let i = 0; i < 25; i++) {
+                const sp = getSpark();
+                sp.mesh.position.copy(hullPos);
+                // Dull metallic, glowing orange and dark grey
+                const col = Math.random();
+                sp.mesh.material.color.setHex(col > 0.6 ? 0xff4400 : (col > 0.3 ? 0x888888 : 0x444444));
+                sp.vel.set((Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 4.0);
+                sp.life = 60 + Math.random() * 40;
+                const s = 1.0 + Math.random() * 2.0;
+                sp.mesh.scale.set(s, s, s);
+            }
+
             if (audioCtx) {
                 const now = audioCtx.currentTime;
 
@@ -565,51 +579,79 @@
                 const boom = audioCtx.createOscillator();
                 const boomGain = audioCtx.createGain();
                 boom.type = 'sine';
-                boom.frequency.setValueAtTime(55, now);
-                boom.frequency.exponentialRampToValueAtTime(10, now + 0.7);
-                boomGain.gain.setValueAtTime(3.5, now);
-                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                boom.frequency.setValueAtTime(70, now);
+                boom.frequency.exponentialRampToValueAtTime(15, now + 0.8);
+                boomGain.gain.setValueAtTime(2.0, now);
+                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
                 boom.connect(boomGain);
                 boomGain.connect(audioCtx.destination);
                 boom.start(now);
-                boom.stop(now + 0.8);
+                boom.stop(now + 0.9);
 
-                // 2. Metallic Impact Crush (Distorted Sawtooth)
-                const crush = audioCtx.createOscillator();
-                const crushGain = audioCtx.createGain();
-                crush.type = 'sawtooth';
-                crush.frequency.setValueAtTime(160, now);
-                crush.frequency.exponentialRampToValueAtTime(25, now + 0.3);
-                crushGain.gain.setValueAtTime(0.7, now);
-                crushGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-                const crushFilter = audioCtx.createBiquadFilter();
-                crushFilter.type = 'lowpass';
-                crushFilter.frequency.setValueAtTime(1200, now);
-                crush.connect(crushFilter);
-                crushFilter.connect(crushGain);
-                crushGain.connect(audioCtx.destination);
-                crush.start(now);
-                crush.stop(now + 0.35);
+                // 2. Armor Puncture (The "Crack" through the plate)
+                const crack = audioCtx.createOscillator();
+                const crackGain = audioCtx.createGain();
+                crack.type = 'square';
+                crack.frequency.setValueAtTime(1800, now);
+                crack.frequency.exponentialRampToValueAtTime(100, now + 0.05);
+                crackGain.gain.setValueAtTime(0.5, now);
+                crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                crack.connect(crackGain);
+                crackGain.connect(audioCtx.destination);
+                crack.start(now);
+                crack.stop(now + 0.08);
 
-                // 3. Shrapnel Storm (Sharp Metal Pings & Tearing)
-                for (let i = 0; i < 15; i++) {
-                    const sDelay = Math.random() * 0.25;
+                // 3. Metallic Tearing (Sawtooth rip)
+                const tear = audioCtx.createOscillator();
+                const tearGain = audioCtx.createGain();
+                const tearFilter = audioCtx.createBiquadFilter();
+                tear.type = 'sawtooth';
+                tear.frequency.setValueAtTime(800, now);
+                tear.frequency.exponentialRampToValueAtTime(1200, now + 0.12);
+                tearFilter.type = 'bandpass';
+                tearFilter.frequency.setValueAtTime(1500, now);
+                tearFilter.Q.value = 5;
+                tearGain.gain.setValueAtTime(0, now);
+                tearGain.gain.linearRampToValueAtTime(0.4, now + 0.02);
+                tearGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                tear.connect(tearFilter);
+                tearFilter.connect(tearGain);
+                tearGain.connect(audioCtx.destination);
+                tear.start(now);
+                tear.stop(now + 0.25);
+
+                // 4. Hull Resonance (Dissonant Metallic Ringing)
+                [210, 315, 470, 780].forEach(freq => {
+                    const ring = audioCtx.createOscillator();
+                    const ringGain = audioCtx.createGain();
+                    ring.type = 'triangle';
+                    ring.frequency.setValueAtTime(freq, now);
+                    ringGain.gain.setValueAtTime(0.15, now);
+                    ringGain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+                    ring.connect(ringGain);
+                    ringGain.connect(audioCtx.destination);
+                    ring.start(now);
+                    ring.stop(now + 2.0);
+                });
+
+                // 5. Shrapnel Storm (High-Velocity Pings)
+                for (let i = 0; i < 25; i++) {
+                    const sDelay = Math.random() * 0.4;
                     const shrap = audioCtx.createOscillator();
                     const shrapG = audioCtx.createGain();
-                    shrap.type = Math.random() > 0.6 ? 'triangle' : 'sine';
-                    shrap.frequency.setValueAtTime(2500 + Math.random() * 5000, now + sDelay);
-                    shrap.frequency.exponentialRampToValueAtTime(800, now + sDelay + 0.04);
+                    shrap.type = Math.random() > 0.5 ? 'square' : 'sawtooth';
+                    shrap.frequency.setValueAtTime(3000 + Math.random() * 7000, now + sDelay);
+                    shrap.frequency.exponentialRampToValueAtTime(500, now + sDelay + 0.05);
                     shrapG.gain.setValueAtTime(0, now);
-                    shrapG.gain.setValueAtTime(0.25, now + sDelay);
-                    shrapG.gain.exponentialRampToValueAtTime(0.001, now + sDelay + 0.08);
+                    shrapG.gain.setValueAtTime(0.2, now + sDelay);
+                    shrapG.gain.exponentialRampToValueAtTime(0.001, now + sDelay + 0.1);
                     shrap.connect(shrapG);
                     shrapG.connect(audioCtx.destination);
-                    shrapG.connect(masterReverb);
                     shrap.start(now + sDelay);
-                    shrap.stop(now + sDelay + 0.12);
+                    shrap.stop(now + sDelay + 0.15);
                 }
 
-                // 4. Concussive White Noise (The blast wave & debris)
+                // 5. Concussive White Noise (The blast wave & debris)
                 const noise = audioCtx.createBufferSource();
                 const dur = 1.2;
                 const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);

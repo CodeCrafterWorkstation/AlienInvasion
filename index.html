@@ -835,6 +835,59 @@
             ring.position.y = -0.6;
             group.add(ring);
 
+            // Organische Tentakel (Refined & Individualized)
+            const tentacles = [];
+            const tentacleCount = 8;
+            const baseTentacleMat = new THREE.MeshStandardMaterial({
+                color: 0x1a0022,
+                emissive: 0x330044,
+                roughness: 0.8,
+                metalness: 0.2
+            });
+
+            for (let i = 0; i < tentacleCount; i++) {
+                const tentacleGroup = new THREE.Group();
+                const angle = (i / tentacleCount) * Math.PI * 2;
+                const radius = 3.8;
+                tentacleGroup.position.set(Math.cos(angle) * radius, -0.4, Math.sin(angle) * radius);
+
+                const tMat = baseTentacleMat.clone();
+                const tipMat = new THREE.MeshStandardMaterial({
+                    color: 0x00f0ff,
+                    emissive: 0x00f0ff,
+                    emissiveIntensity: 2
+                });
+
+                const segments = [];
+                let parent = tentacleGroup;
+                const segmentCount = 12;
+
+                for (let j = 0; j < segmentCount; j++) {
+                    const thickness = 0.4 * Math.pow(1 - j / segmentCount, 0.7);
+                    const segGeo = new THREE.CylinderGeometry(thickness * 0.8, thickness, 1.0, 8);
+                    const segment = new THREE.Mesh(segGeo, tMat);
+                    segment.position.y = -0.5;
+
+                    const pivot = new THREE.Group();
+                    parent.add(pivot);
+                    pivot.add(segment);
+
+                    if (j > 0) pivot.position.y = -1.0;
+
+                    if (j === segmentCount - 1) {
+                        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), tipMat);
+                        tip.position.y = -0.6;
+                        pivot.add(tip);
+                        segments.tip = tip;
+                    }
+
+                    segments.push(pivot);
+                    parent = pivot;
+                }
+                group.add(tentacleGroup);
+                tentacles.push({ segments, mat: tMat, tipMat });
+            }
+
             const launchLight = new THREE.PointLight(0xff00aa, 0, 40);
             launchLight.position.y = -1;
             group.add(launchLight);
@@ -842,7 +895,7 @@
             group.position.set(120, 80, -150);
             scene.add(group);
 
-            return { group, ringMat, launchLight };
+            return { group, ringMat, launchLight, tentacles };
         }
         const ufoData = createUfoPrototype();
         const ufoPrototype = ufoData.group;
@@ -1241,6 +1294,35 @@
                 }
 
                 ufoPrototype.scale.set(1, 1, 1);
+
+                // Tentakel-Animation (Smoother, Organic & Pulsing)
+                if (ufoData.tentacles) {
+                    const distToPlayer = ufoPrototype.position.distanceTo(isInsideTank ? gepardGroup.position : playerPos);
+                    const reachIntensity = Math.max(0, 1.0 - (distToPlayer / 150)); // Tentakel reagieren auf Spielernähe
+
+                    ufoData.tentacles.forEach((tent, tIdx) => {
+                        const waveSpeed = 2.2 + reachIntensity * 2.0;
+                        const tPulse = Math.sin(t * 4 + tIdx) * 0.5 + 0.5;
+
+                        // Material-Pulsieren
+                        tent.mat.emissiveIntensity = 0.5 + tPulse * 1.5;
+                        tent.tipMat.emissiveIntensity = 2.0 + tPulse * 5.0;
+
+                        tent.segments.forEach((pivot, sIdx) => {
+                            const wavePhase = t * waveSpeed - sIdx * 0.5 + tIdx * (Math.PI * 2 / 8);
+                            const amp = (0.12 + sIdx * 0.03) * (1.0 + reachIntensity * 0.5);
+
+                            // Grundbewegung
+                            pivot.rotation.x = Math.sin(wavePhase) * amp;
+                            pivot.rotation.z = Math.cos(wavePhase * 0.7) * amp;
+
+                            // "Reaching" Effekt: Tentakel biegen sich leicht zum Spieler wenn nah
+                            if (reachIntensity > 0.1) {
+                                pivot.rotation.x += reachIntensity * 0.05;
+                            }
+                        });
+                    });
+                }
 
                 // Leichtes Flackern
                 ufoPrototype.children.forEach(child => {

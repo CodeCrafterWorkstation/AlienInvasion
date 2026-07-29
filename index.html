@@ -339,6 +339,18 @@
     <div id="glitch-overlay"></div>
     <div id="warning-text">⚠️ CRITICAL IMPACT ⚠️</div>
 
+    <div id="game-over-overlay" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 100; flex-direction: column; align-items: center; justify-content: center; color: #ff0055; text-shadow: 0 0 20px #ff0055; font-family: monospace;">
+        <h1 style="font-size: 64px; margin-bottom: 20px;">UNIT DESTROYED</h1>
+        <p style="font-size: 24px; color: #00f0ff; margin-bottom: 40px; text-shadow: 0 0 10px #00f0ff;">CONNECTION TO GEPARD-UNIT LOST</p>
+        <button id="restart-btn" style="background: transparent; border: 2px solid #00f0ff; color: #00f0ff; padding: 15px 40px; font-family: monospace; font-size: 20px; cursor: pointer; text-shadow: 0 0 10px #00f0ff; box-shadow: 0 0 15px rgba(0, 240, 255, 0.3); transition: 0.3s;">REINITIALIZE SYSTEMS</button>
+    </div>
+
+    <div id="debug-overlay" style="position: absolute; bottom: 10px; right: 10px; color: #00f0ff; font-family: monospace; font-size: 10px; pointer-events: none; text-align: right; z-index: 100;">
+        INIT STATUS: <span id="init-status" style="color: #30d060;">STARTING...</span><br>
+        POST-PROCESSING: <span id="pp-status">PENDING</span><br>
+        HEALTH: <span id="debug-health">100</span>%
+    </div>
+
     <div id="radar-container">
         <div id="radar-sweep"></div>
         <div id="radar-blip"></div>
@@ -463,6 +475,8 @@
         let isInsideTank = true;
         let playerPos = new THREE.Vector3(0, 0, 0);
         let playerYaw = 0;
+        let armorHealth = 100;
+        let isGameOver = false;
 
         let mgHeat = 0;
         let trackOffsetL = 0;
@@ -514,11 +528,22 @@
         }
 
         function initSkyBattle() {
-            if (typeof THREE.BufferGeometryUtils === 'undefined') {
-                console.warn("BufferGeometryUtils not loaded yet, retrying...");
-                setTimeout(initSkyBattle, 100);
-                return;
-            }
+            try {
+                if (typeof THREE.BufferGeometryUtils === 'undefined') {
+                    console.warn("BufferGeometryUtils not loaded yet, retrying...");
+                    setTimeout(initSkyBattle, 500);
+                    return;
+                }
+
+                // Globales Licht sicherstellen, falls noch nicht vorhanden
+                if (!scene.getObjectByName("skyAmbient")) {
+                    const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+                    ambient.name = "skyAmbient";
+                    scene.add(ambient);
+                    const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+                    sun.position.set(100, 500, 100);
+                    scene.add(sun);
+                }
 
             // --- UFO MODELL (Instanced) ---
             const diskGeom = new THREE.CylinderGeometry(4, 4, 1.2, 12);
@@ -573,12 +598,15 @@
             }
 
             // Erhöhter Tracer-Pool
-            for (let i = 0; i < 60; i++) {
-                const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
-                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
-                const line = new THREE.Line(lineGeo, lineMat);
-                scene.add(line);
-                skyTracers.push({ mesh: line, life: 0 });
+                for (let i = 0; i < 60; i++) {
+                    const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
+                    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
+                    const line = new THREE.Line(lineGeo, lineMat);
+                    scene.add(line);
+                    skyTracers.push({ mesh: line, life: 0 });
+                }
+            } catch (e) {
+                console.error("Critical error in initSkyBattle:", e);
             }
         }
 
@@ -595,26 +623,33 @@
                 const s = ship.seed * 100;
                 const t = time * (0.2 + ship.seed * 0.2) + ship.phase;
 
-                // Völlig entkoppelte 3D Flugbahnen
-                // X und Z decken ein riesiges Feld ab, Y variiert stark in der Höhe
-                const targetX = Math.sin(t * 0.7 + s) * 1200 + Math.cos(t * 0.3) * 400;
-                const targetZ = Math.cos(t * 0.5 + s) * 1200 + Math.sin(t * 0.4) * 400;
-                const targetY = 150 + (Math.sin(t * 0.4 + s * 2) * 0.5 + 0.5) * 600 + Math.sin(t * 1.5) * 50;
+                // Dynamischere Flugbahnen mit gelegentlichen Sturzflügen
+                let targetX = Math.sin(t * 0.7 + s) * 1200 + Math.cos(t * 0.3) * 400;
+                let targetZ = Math.cos(t * 0.5 + s) * 1200 + Math.sin(t * 0.4) * 400;
+                let targetY = 150 + (Math.sin(t * 0.4 + s * 2) * 0.5 + 0.5) * 600;
+
+                // Sturzflug-Logik: Alle X Sekunden ein naher Vorbeiflug
+                const diveInterval = 15 + ship.seed * 20;
+                const divePhase = (time + s) % diveInterval;
+                if (divePhase < 4) {
+                    const intensity = Math.sin((divePhase / 4) * Math.PI);
+                    targetX *= (1 - intensity * 0.8);
+                    targetZ *= (1 - intensity * 0.8);
+                    // Sicherere Interpolation
+                    const lerp = (a, b, t) => a + (b - a) * t;
+                    targetY = lerp(targetY, 15 + Math.random() * 20, intensity);
+                }
 
                 const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
-
-                // Realistischere Trägheit: Schiffe "jagen" ihren Zielpunkt
-                const steer = targetPos.sub(ship.position).normalize().multiplyScalar(2.5);
-                ship.velocity.lerp(steer, 0.015);
+                const steer = targetPos.sub(ship.position).normalize().multiplyScalar(ship.type === 'ufo' ? 4.5 : 3.5);
+                ship.velocity.lerp(steer, 0.02);
                 ship.position.add(ship.velocity);
 
-                // Ausrichtung & "In die Kurve legen" (Banking)
                 lookTarget.copy(ship.position).add(ship.velocity);
                 tempMatrix.lookAt(ship.position, lookTarget, THREE.Object3D.DefaultUp);
                 tempQuat.setFromRotationMatrix(tempMatrix);
 
-                // Zusätzliches Rollen basierend auf Kurvenstärke
-                const sideSteer = Math.sin(t * 1.2) * 0.5;
+                const sideSteer = Math.sin(t * 1.2) * 0.6;
                 const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), sideSteer);
                 tempQuat.multiply(rollingQuat);
 
@@ -625,36 +660,58 @@
                     planeInstancedMesh.setMatrixAt(ship.index, tempMatrix);
                 }
 
-                // Audio-Check: Fly-by Sounds für nahe Objekte
-                if (ship.position.distanceTo(camera.position) < 250) {
-                    if (Math.random() > 0.99) playFlyBy(ship.position, ship.velocity);
+                // Audio-Check: Fly-by Sounds
+                const dist = ship.position.distanceTo(camera.position);
+                if (dist < 150) {
+                    if (Math.random() > 0.98 && typeof playFlyBy === 'function') {
+                        try { playFlyBy(ship.position, ship.velocity); } catch(e){}
+                    }
                 }
             });
 
             ufoInstancedMesh.instanceMatrix.needsUpdate = true;
             planeInstancedMesh.instanceMatrix.needsUpdate = true;
 
-            // Combat Logic (Verbessert: Schießen über größere Distanzen am ganzen Himmel)
+            // Combat Logic (Mündungsfeuer für Flugzeuge, Laser für UFOs)
             skyTracers.forEach(tracer => {
                 if (tracer.life <= 0) {
-                    if (Math.random() > 0.92) {
+                    if (Math.random() > 0.90) { // Häufigeres Feuern
                         const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
-                        // Suche einen Gegner irgendwo im Luftraum
-                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 800);
+                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 900);
                         if (target) {
-                            tracer.mesh.geometry.setFromPoints([shooter.position, target.position]);
+                            // Sicherere Methode zum Aktualisieren der Linie
+                            const positions = tracer.mesh.geometry.attributes.position;
+                            positions.setXYZ(0, shooter.position.x, shooter.position.y, shooter.position.z);
+                            positions.setXYZ(1, target.position.x, target.position.y, target.position.z);
+                            positions.needsUpdate = true;
+
                             tracer.mesh.material.opacity = 1.0;
-                            tracer.mesh.material.color.set(shooter.type === 'ufo' ? 0x00f0ff : 0xff00aa);
-                            tracer.life = 25;
-                            // Sound für Schüsse
+
+                            if (shooter.type === 'plane') {
+                                tracer.mesh.material.color.set(0xffaa00);
+                                tracer.isMG = true;
+                            } else {
+                                tracer.mesh.material.color.set(0x00f0ff);
+                                tracer.isMG = false;
+                            }
+
+                            tracer.life = tracer.isMG ? 15 : 30;
                             if (shooter.position.distanceTo(camera.position) < 600) {
                                 playSkyExplosion(shooter.position, true);
+                            }
+
+                            if (Math.random() > 0.98) {
+                                createMiniExplosion(target.position, 0xff4400);
                             }
                         }
                     }
                 } else {
                     tracer.life--;
-                    tracer.mesh.material.opacity *= 0.92;
+                    if (tracer.isMG) {
+                        tracer.mesh.material.opacity = Math.random() > 0.3 ? 1.0 : 0.2;
+                    } else {
+                        tracer.mesh.material.opacity *= 0.9;
+                    }
                 }
             });
 
@@ -676,7 +733,7 @@
                 (Math.random() - 0.5) * 2000
             );
 
-            createExplosion(pos, 0xffaa00);
+            createMiniExplosion(pos, 0xffaa00);
 
             const light = new THREE.PointLight(0xffaa00, 50, 400);
             light.position.copy(pos);
@@ -961,6 +1018,14 @@
         }
 
         function triggerPlayerTakeHit() {
+            if (isGameOver) return;
+
+            armorHealth = Math.max(0, armorHealth - 5);
+            if (armorHealth <= 0) {
+                isGameOver = true;
+                showGameOver();
+            }
+
             const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
             for (let gp of gamepads) {
                 if (gp && gp.vibrationActuator) {
@@ -977,6 +1042,22 @@
             targetYaw += (Math.random() - 0.5) * 0.5;
             targetPitch += (Math.random() - 0.5) * 0.4;
             recoilPitch += 8.0;
+
+            // Warn-Sound bei niedrigem Leben
+            if (armorHealth < 30 && audioCtx) {
+                const now = audioCtx.currentTime;
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'sine';
+                o.frequency.setValueAtTime(1200, now);
+                o.frequency.exponentialRampToValueAtTime(800, now + 0.1);
+                g.gain.setValueAtTime(0.3, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+                o.connect(g);
+                g.connect(audioCtx.destination);
+                o.start(now);
+                o.stop(now + 0.2);
+            }
 
             // Visual Shrapnel Burst (Debris from hull)
             const hullPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : camera.position.clone();
@@ -1225,11 +1306,25 @@
         envScene.add(envLight2);
         const envCubeMap = pmremGenerator.fromScene(envScene).texture;
 
-        const renderScene = new THREE.RenderPass(scene, camera);
-        const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.3, 0.4, 0.05);
-        const composer = new THREE.EffectComposer(renderer);
-        composer.addPass(renderScene);
-        composer.addPass(bloomPass);
+        let composer, renderScene, bloomPass;
+        try {
+            if (typeof THREE.RenderPass === 'undefined' || typeof THREE.EffectComposer === 'undefined') {
+                throw new Error("Post-Processing scripts not loaded");
+            }
+            renderScene = new THREE.RenderPass(scene, camera);
+            bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.3, 0.4, 0.05);
+            composer = new THREE.EffectComposer(renderer);
+            composer.addPass(renderScene);
+            composer.addPass(bloomPass);
+            document.getElementById('pp-status').innerText = "OK";
+            document.getElementById('pp-status').style.color = "#30d060";
+        } catch (e) {
+            console.warn("Post-Processing Init Failed - Using Standard Renderer:", e.message);
+            document.getElementById('pp-status').innerText = "FAILED - FALLBACK ACTIVE";
+            document.getElementById('pp-status').style.color = "#ff0055";
+            composer = null;
+        }
+        document.getElementById('init-status').innerText = "COMPLETE";
 
         scene.add(new THREE.GridHelper(600, 120, 0x004488, 0x001122));
 
@@ -1288,15 +1383,15 @@
             return group;
         }
 
-        function spawnMiniOrbs(pos, impactVel) {
-            for (let i = 0; i < 6; i++) {
+        function spawnMiniOrbs(pos, impactVel, isHeal = false, count = 6) {
+            for (let i = 0; i < count; i++) {
                 const mat = new THREE.MeshStandardMaterial({
-                    color: 0x00f0ff,
+                    color: isHeal ? 0x00ffaa : 0x00f0ff,
                     metalness: 0.9,
                     roughness: 0.1,
-                    emissive: 0x004466
+                    emissive: isHeal ? 0x006644 : 0x004466
                 });
-                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 16), mat);
+                const mesh = new THREE.Mesh(new THREE.SphereGeometry(isHeal ? 0.5 : 0.8, 16, 16), mat);
                 // Mini-Orbs starten nah beieinander
                 mesh.position.copy(pos).add(new THREE.Vector3(
                     (Math.random() - 0.5) * 2,
@@ -1312,7 +1407,7 @@
                 ));
 
                 scene.add(mesh);
-                miniOrbs.push({ mesh, vel, life: 1000, shot: false }); // Sehr hohe Lebensdauer
+                miniOrbs.push({ mesh, vel, life: 1000, shot: false, isHeal: isHeal }); // Sehr hohe Lebensdauer
             }
         }
 
@@ -1425,40 +1520,32 @@
             panner.positionY.setValueAtTime(shipPos.y, now);
             panner.positionZ.setValueAtTime(shipPos.z, now);
             panner.connect(audioCtx.destination);
+            panner.connect(masterReverb);
 
-            // Komplexer Triebwerks-Sound (Shepard-Tone-ähnlich oder Jet)
+            // Komplexer Triebwerks-Sound (Jet / Sci-Fi Whine)
             const osc1 = audioCtx.createOscillator();
             const osc2 = audioCtx.createOscillator();
             const g = audioCtx.createGain();
 
             osc1.type = 'sawtooth';
-            osc2.type = 'square';
+            osc2.type = 'sine';
 
-            // Doppler-Effekt Simulation
-            const freq = 120 + Math.random() * 50;
-            osc1.frequency.setValueAtTime(freq * 1.5, now);
-            osc2.frequency.setValueAtTime(freq * 0.8, now);
-            osc1.frequency.exponentialRampToValueAtTime(freq * 0.5, now + 1.2);
-            osc2.frequency.exponentialRampToValueAtTime(freq * 0.3, now + 1.2);
+            // Aggressiver Doppler-Effekt Simulation
+            const freq = 160 + Math.random() * 80;
+            osc1.frequency.setValueAtTime(freq * 2.5, now);
+            osc2.frequency.setValueAtTime(freq * 0.5, now);
+            osc1.frequency.exponentialRampToValueAtTime(freq * 0.2, now + 1.8);
+            osc2.frequency.exponentialRampToValueAtTime(freq * 0.1, now + 1.8);
 
             g.gain.setValueAtTime(0, now);
-            g.gain.linearRampToValueAtTime(0.15, now + 0.3);
-            g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+            g.gain.linearRampToValueAtTime(0.4, now + 0.2); // Lauter
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
 
             const filter = audioCtx.createBiquadFilter();
-            filter.type = 'bandpass';
-            filter.frequency.setValueAtTime(800, now);
-            filter.Q.setValueAtTime(1.0, now);
-
-            osc1.connect(filter);
-            osc2.connect(filter);
-            filter.connect(g);
-            g.connect(panner);
-
             osc1.start(now);
             osc2.start(now);
-            osc1.stop(now + 1.2);
-            osc2.stop(now + 1.2);
+            osc1.stop(now + 1.8);
+            osc2.stop(now + 1.8);
         }
 
         enemyOrb = createEnemyOrb();
@@ -1544,7 +1631,51 @@
         const ufoData = createUfoPrototype();
         const ufoPrototype = ufoData.group;
 
+        function showGameOver() {
+            const overlay = document.getElementById('game-over-overlay');
+            if (overlay) {
+                overlay.style.display = 'flex';
+            }
+
+            isGameOver = true;
+            speed = 0;
+
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'sawtooth';
+                o.frequency.setValueAtTime(60, now);
+                o.frequency.exponentialRampToValueAtTime(1, now + 2);
+                g.gain.setValueAtTime(0.5, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 2);
+                o.connect(g);
+                g.connect(audioCtx.destination);
+                o.start(now);
+                o.stop(now + 2);
+            }
+        }
+
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            armorHealth = 100;
+            isGameOver = false;
+            speed = 0;
+            document.getElementById('game-over-overlay').style.display = 'none';
+            gepardGroup.position.set(0, 0, 0);
+            respawnOrb();
+
+            // Reset HUD
+            const armorBar = document.getElementById('bar-armor');
+            if (armorBar) {
+                armorBar.style.width = '100%';
+                armorBar.style.backgroundColor = "#00f0ff";
+            }
+            const armorStat = document.getElementById('stat-armor');
+            if (armorStat) armorStat.innerText = "100%";
+        });
+
         function respawnOrb() {
+            if (isGameOver) return;
             if (ufoPrototype) {
                 // Launch from the bottom of the UFO
                 enemyOrb.position.copy(ufoPrototype.position);
@@ -2091,37 +2222,45 @@
 
         function animate() {
             requestAnimationFrame(animate);
-            if (typeof updateSkyBattle === 'function') {
-                try {
+
+            try {
+                if (typeof updateSkyBattle === 'function') {
                     updateSkyBattle();
-                } catch (e) {
-                    console.error("Sky Battle Update Error:", e);
                 }
+            } catch (e) {
+                console.warn("SkyBattle error:", e);
             }
 
-            // Zitadellen-Animation
-            if (typeof energyPillar !== 'undefined') {
-                const t = Date.now() * 0.001;
-                energyPillar.rotation.y = t * 0.2;
-                if (typeof holoRings !== 'undefined') {
-                    holoRings.forEach((r, i) => {
-                        r.rotation.z = t * (0.1 + i * 0.05);
-                        r.position.y += Math.sin(t + i) * 0.05;
-                    });
+            // Fehler-Isolierung für die gesamte Simulationslogik
+            try {
+                // Zitadellen-Animation
+                if (typeof energyPillar !== 'undefined' && energyPillar) {
+                    const t = Date.now() * 0.001;
+                    energyPillar.rotation.y = t * 0.2;
+                    if (typeof holoRings !== 'undefined' && Array.isArray(holoRings)) {
+                        holoRings.forEach((r, i) => {
+                            if (r && r.rotation) {
+                                r.rotation.z = t * (0.1 + i * 0.05);
+                                r.position.y += Math.sin(t + i) * 0.05;
+                            }
+                        });
+                    }
                 }
-                energyPillar.scale.x = energyPillar.scale.z = 1 + Math.sin(t * 2) * 0.05;
-            }
 
-            // Radar-Animation
-            if (typeof radarDishGroup !== 'undefined') {
-                radarDishGroup.rotation.y += 0.05;
-            }
+                // Radar-Animation
+                if (typeof radarDishGroup !== 'undefined' && radarDishGroup) {
+                    radarDishGroup.rotation.y += 0.05;
+                }
 
-            handleGamepad();
+                if (typeof handleGamepad === 'function') handleGamepad();
 
-            if ((isMouseDown && isPointerLocked) || isGamepadShooting) shoot();
+                if (((isMouseDown && isPointerLocked) || isGamepadShooting) && typeof shoot === 'function') {
+                    shoot();
+                }
 
-            planetGroup.rotation.y += 0.001;
+                if (typeof planetGroup !== 'undefined' && planetGroup) {
+                    planetGroup.rotation.y += 0.001;
+                }
             if (ufoPrototype) {
                 const t = Date.now() * 0.001;
 
@@ -2197,16 +2336,23 @@
             mgBarrelMat.color.setHSL(0.95 - mgHeat * 0.1, 1.0, 0.5 + mgHeat * 0.4);
             mgPivot.position.lerp(new THREE.Vector3(0, 0, 0), 0.2);
 
-            if (isInsideTank) {
+            if (isInsideTank && typeof gepardGroup !== 'undefined' && gepardGroup) {
                 const prevSpeed = speed;
                 if (keys.w) speed = Math.min(speed + CONFIG.acceleration, CONFIG.maxSpeed);
                 if (keys.s) speed = Math.max(speed - CONFIG.acceleration, -CONFIG.maxSpeed * 0.6);
+
+                // NaN-Schutz für Speed
+                if (isNaN(speed)) speed = 0;
                 speed *= CONFIG.friction;
 
                 const accelerationDelta = speed - prevSpeed;
                 turnVelocity = 0;
                 if (keys.a) { gepardGroup.rotation.y += CONFIG.turnSpeed; turnVelocity = CONFIG.turnSpeed; }
                 if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
+
+                // NaN-Schutz für Rotation
+                if (isNaN(gepardGroup.rotation.y)) gepardGroup.rotation.y = 0;
+
                 gepardGroup.translateZ(-speed);
 
                 // Ketten-Animation (Differenziallenkung)
@@ -2388,17 +2534,21 @@
             const armorBar = document.getElementById('bar-armor');
             const systemStatus = document.getElementById('system-status');
 
-            if (shakeIntensity > 0.5) {
+            if (shakeIntensity > 0.5 || armorHealth < 30) {
                 systemStatus.classList.add('glitch-text');
-                armorStat.innerText = Math.floor(Math.random() * 100) + "% ERR";
-                armorBar.style.width = Math.random() * 100 + "%";
-                armorBar.style.backgroundColor = "#ff00aa";
+                const displayHealth = armorHealth < 30 && Math.random() > 0.7 ? Math.floor(Math.random() * 100) : Math.floor(armorHealth);
+                armorStat.innerText = displayHealth + "%" + (armorHealth < 20 ? " CRIT" : "");
+                armorBar.style.width = armorHealth + "%";
+                armorBar.style.backgroundColor = armorHealth < 25 ? "#ff0000" : "#ff00aa";
             } else {
                 systemStatus.classList.remove('glitch-text');
-                armorStat.innerText = "100%";
-                armorBar.style.width = "100%";
+                armorStat.innerText = Math.floor(armorHealth) + "%";
+                armorBar.style.width = armorHealth + "%";
                 armorBar.style.backgroundColor = "#00f0ff";
             }
+
+            const dbgHealth = document.getElementById('debug-health');
+            if (dbgHealth) dbgHealth.innerText = Math.floor(armorHealth);
 
             // --- HUD GLITCH & SHAKE ---
             const uiWep = document.getElementById('weapon-ui');
@@ -2466,18 +2616,20 @@
             const recoilDeg = (Math.abs(recoilPitch) + Math.abs(recoilYaw)) * 0.3;
             document.getElementById('recoil-indicator').textContent = `RECOIL ${recoilDeg.toFixed(1)}°`;
 
-            if (isInsideTank) {
+            if (isInsideTank && typeof gepardGroup !== 'undefined' && gepardGroup) {
                 if (isFPSMode) {
                     const targetPivot = activeWeapon === 1 ? barrelPivot : mgPivot;
-                    const fpsPos = new THREE.Vector3(0, 0.35, 0.2).applyMatrix4(targetPivot.matrixWorld);
-                    camera.position.copy(fpsPos);
+                    if (targetPivot) {
+                        const fpsPos = new THREE.Vector3(0, 0.35, 0.2).applyMatrix4(targetPivot.matrixWorld);
+                        camera.position.copy(fpsPos);
 
-                    // Kamerashake in FPS-Ansicht
-                    if (shakeIntensity > 0.01) {
-                        camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.05;
-                        camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.05;
+                        // Kamerashake in FPS-Ansicht
+                        if (shakeIntensity > 0.01) {
+                            camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.05;
+                            camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.05;
+                        }
+                        camera.quaternion.copy(targetPivot.getWorldQuaternion(new THREE.Quaternion()));
                     }
-                    camera.quaternion.copy(targetPivot.getWorldQuaternion(new THREE.Quaternion()));
                 } else {
                     const activeYaw = activeWeapon === 1 ? currentYaw : currentMgYaw;
                     const activePitch = activeWeapon === 1 ? currentPitch : currentMgPitch;
@@ -2485,7 +2637,11 @@
                     // Kamera folgt Turm-Yaw zu 100% (geglättet)
                     const camRotationMatrix = new THREE.Matrix4().makeRotationY(gepardGroup.rotation.y + activeYaw);
                     const targetCamPos = baseCamOffset.clone().applyMatrix4(camRotationMatrix).add(gepardGroup.position);
-                    camera.position.lerp(targetCamPos, 0.15);
+
+                    // NaN-Schutz für Kamera-Position
+                    if (!isNaN(targetCamPos.x) && !isNaN(targetCamPos.y) && !isNaN(targetCamPos.z)) {
+                        camera.position.lerp(targetCamPos, 0.15);
+                    }
 
                     // Kamerashake
                     if (shakeIntensity > 0.01) {
@@ -2494,13 +2650,15 @@
                     }
 
                     // Kamera blickt auf den beabsichtigten Zielpunkt (ohne Recoil-Zucken)
-                    // Dies ermöglicht, dass das projizierte Fadenkreuz auf dem Bildschirm "hüpfen" kann
                     const lookTarget = new THREE.Vector3(0, 0.5, -50);
                     lookTarget.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(activePitch, gepardGroup.rotation.y + activeYaw, 0, 'YXZ')));
                     lookTarget.add(gepardGroup.position);
-                    camera.lookAt(lookTarget);
+
+                    if (!isNaN(lookTarget.x)) {
+                        camera.lookAt(lookTarget);
+                    }
                 }
-            } else {
+            } else if (typeof playerAvatar !== 'undefined' && playerAvatar) {
                 const walkSpeed = 0.15;
                 const moveDir = new THREE.Vector3();
                 if (keys.w) moveDir.z -= 1;
@@ -2652,8 +2810,13 @@
                 mo.vel.multiplyScalar(0.975);
 
                 if (mo.mesh.position.distanceTo(targetPos) < 2.5) {
-                    triggerPlayerTakeHit();
-                    createMiniExplosion(mo.mesh.position, 0xff3300);
+                    if (mo.isHeal) {
+                        armorHealth = Math.min(100, armorHealth + 15);
+                        createMiniExplosion(mo.mesh.position, 0x00ffaa);
+                    } else {
+                        triggerPlayerTakeHit();
+                        createMiniExplosion(mo.mesh.position, 0xff3300);
+                    }
                     mo.life = 0;
                     mo.shot = false;
                 }
@@ -2666,6 +2829,11 @@
                         bullets.splice(j, 1);
                         mo.life = 0;
                         mo.shot = true;
+                        // Wenn der Spieler einen "bösen" Mini-Orb abschießt, heilt er ihn zu 20%
+                        if (!mo.isHeal && Math.random() > 0.8) {
+                             // Wir spawnen direkt einen Heal-Orb an der Stelle
+                             spawnMiniOrbs(mo.mesh.position, new THREE.Vector3(0, 0.2, 0), true, 1);
+                        }
                         break;
                     }
                 }
@@ -2713,9 +2881,29 @@
                 }
             }
 
-            flashSprite.material.opacity *= 0.7;
+            if (typeof flashSprite !== 'undefined' && flashSprite) {
+                flashSprite.material.opacity *= 0.7;
+            }
 
-            composer.render();
+            } catch (e) {
+                console.error("Simulation Loop Error:", e);
+                // Versuche kritische Werte zu resetten falls NaN vorliegt
+                if (typeof speed !== 'undefined' && isNaN(speed)) speed = 0;
+            } finally {
+                // Der Render-Call muss IMMER erfolgen, egal was in der Simulation passiert
+                try {
+                    if (typeof composer !== 'undefined' && composer) {
+                        composer.render();
+                    } else {
+                        renderer.render(scene, camera);
+                    }
+                } catch (renderError) {
+                    console.error("Final Render Fallback Error:", renderError);
+                    if (typeof renderer !== 'undefined') {
+                        renderer.render(scene, camera);
+                    }
+                }
+            }
         }
 
         animate();
@@ -2724,7 +2912,7 @@
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
-            composer.setSize(window.innerWidth, window.innerHeight);
+            if (composer) composer.setSize(window.innerWidth, window.innerHeight);
         });
 
         console.log('⚡ Gepard Update – UFO integriert');

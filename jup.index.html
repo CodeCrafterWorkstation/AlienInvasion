@@ -1,0 +1,2733 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Flakpanzer Gepard - Safe & Heavy Impact</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            user-select: none;
+            font-family: monospace;
+            transition: background-color 0.05s ease-out;
+        }
+        canvas {
+            display: block;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            color: #00f0ff;
+            font-size: 16px;
+            pointer-events: none;
+            letter-spacing: 1px;
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.9);
+            z-index: 10;
+        }
+        #weapon-ui {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #00f0ff;
+            font-size: 14px;
+            letter-spacing: 1px;
+            z-index: 11;
+            pointer-events: none;
+            background: rgba(0, 10, 25, 0.75);
+            padding: 10px 15px;
+            border: 1px solid #00f0ff;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+        }
+        .active-weapon {
+            color: #ff00aa;
+            font-weight: bold;
+            text-shadow: 0 0 8px #ff00aa;
+        }
+        #hud {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 60px;
+            height: 60px;
+            border: 2px solid rgba(0, 240, 255, 0.6);
+            border-radius: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
+            transform: translate(-50%, -50%);
+            display: none;
+            z-index: 15;
+        }
+        #hud::before, #hud::after {
+            content: '';
+            position: absolute;
+            background: #00f0ff;
+        }
+        #hud::before { top: 29px; left: -10px; width: 80px; height: 2px; }
+        #hud::after { top: -10px; left: 29px; width: 2px; height: 80px; }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 40px;
+            height: 40px;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 15;
+            transition: none;
+        }
+        #crosshair svg {
+            width: 100%;
+            height: 100%;
+            filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.5));
+        }
+
+        #hitmarker {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            opacity: 0;
+            transition: opacity 0.05s ease-out;
+            z-index: 20;
+        }
+        #hitmarker::before, #hitmarker::after {
+            content: '';
+            position: absolute;
+            background: #ff0055;
+            box-shadow: 0 0 8px #ff0055;
+        }
+        #hitmarker::before {
+            top: 9px; left: -2px; width: 24px; height: 2px; transform: rotate(45deg);
+        }
+        #hitmarker::after {
+            top: 9px; left: -2px; width: 24px; height: 2px; transform: rotate(-45deg);
+        }
+
+        #lock-bar-wrap {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 200px;
+            height: 4px;
+            background: rgba(255,255,255,0.06);
+            border-radius: 4px;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 12;
+            opacity: 0.7;
+        }
+        #lock-bar {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #f06050, #f0b060, #30d060);
+            border-radius: 4px;
+            transition: width 0.08s;
+        }
+        #recoil-indicator {
+            position: absolute;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00f0ff;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 12;
+            text-shadow: 0 0 8px #00f0ff;
+            opacity: 0.6;
+        }
+        /* --- Neue HUD Elemente --- */
+        #radar-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 120px;
+            height: 120px;
+            border: 1px solid #00f0ff;
+            border-radius: 50%;
+            background: rgba(0, 20, 30, 0.6);
+            z-index: 100;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+        }
+        #radar-sweep {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 50%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #00f0ff);
+            transform-origin: left center;
+            animation: radar-spin 2s linear infinite;
+        }
+        @keyframes radar-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        #radar-blip {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: #ff00aa;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #ff00aa;
+            display: none;
+        }
+        #compass-container {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 400px;
+            height: 30px;
+            overflow: hidden;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.3);
+            pointer-events: none;
+            z-index: 10;
+        }
+        #compass-strip {
+            position: absolute;
+            white-space: nowrap;
+            font-family: monospace;
+            color: #00f0ff;
+            font-size: 14px;
+            transition: transform 0.05s linear;
+        }
+        #system-status {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 160px;
+            background: rgba(0, 10, 25, 0.8);
+            border: 1px solid #00f0ff;
+            padding: 10px;
+            color: #00f0ff;
+            font-size: 10px;
+            z-index: 100;
+            pointer-events: none;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+        }
+        .status-item {
+            margin-bottom: 8px;
+        }
+        .status-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 2px;
+            text-transform: uppercase;
+        }
+        .status-bar-bg {
+            width: 100%;
+            height: 4px;
+            background: rgba(0, 240, 255, 0.2);
+        }
+        .status-bar-fill {
+            height: 100%;
+            background: #00f0ff;
+            width: 100%;
+            transition: width 0.3s;
+        }
+        .glitch-text {
+            animation: text-glitch 0.2s infinite;
+            color: #ff00aa !important;
+        }
+        @keyframes text-glitch {
+            0% { transform: translate(0); }
+            20% { transform: translate(-2px, 1px); }
+            40% { transform: translate(2px, -1px); }
+            60% { transform: translate(-1px, -1px); }
+            80% { transform: translate(1px, 1px); }
+            100% { transform: translate(0); }
+        }
+        #tank-orientation {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            width: 80px;
+            height: 80px;
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            background: rgba(0, 10, 20, 0.5);
+            border-radius: 4px;
+            z-index: 10;
+        }
+        #heat-gauge-wrap {
+            width: 100px;
+            height: 6px;
+            background: rgba(255, 0, 0, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 8px;
+            display: none; /* Nur bei MG anzeigen */
+        }
+        #heat-bar {
+            height: 100%;
+            width: 0%;
+            background: #ff3300;
+            box-shadow: 0 0 10px #ff3300;
+        }
+        #target-dist {
+            position: absolute;
+            left: 55%;
+            top: 52%;
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 14px;
+            text-shadow: 0 0 5px #00f0ff;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+        #speedometer {
+            position: absolute;
+            bottom: 110px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 18px;
+            text-shadow: 0 0 8px #00f0ff;
+            pointer-events: none;
+        }
+        #legacy-status {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            opacity: 0.7;
+            pointer-events: none;
+        }
+        .status-ok { color: #30d060; }
+        #controller-status {
+            color: #30d060;
+            font-size: 11px;
+            margin-top: 5px;
+        }
+
+        #glitch-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 30;
+            opacity: 0;
+            background: radial-gradient(circle, rgba(255, 0, 85, 0.4) 0%, rgba(255, 255, 255, 0.8) 50%, rgba(0,0,0,0) 100%);
+            mix-blend-mode: hard-light;
+        }
+        #warning-text {
+            position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff0055;
+            font-size: 28px;
+            font-weight: bold;
+            letter-spacing: 4px;
+            text-shadow: 0 0 15px #ff0055;
+            pointer-events: none;
+            z-index: 31;
+            opacity: 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="glitch-overlay"></div>
+    <div id="warning-text">⚠️ CRITICAL IMPACT ⚠️</div>
+
+    <div id="radar-container">
+        <div id="radar-sweep"></div>
+        <div id="radar-blip"></div>
+        <!-- Dynamische Blips werden hier per JS eingefügt -->
+    </div>
+
+    <div id="system-status">
+        <div class="status-item">
+            <div class="status-label"><span>Reactor</span><span id="stat-reactor">NOMINAL</span></div>
+            <div class="status-bar-bg"><div id="bar-reactor" class="status-bar-fill"></div></div>
+        </div>
+        <div class="status-item">
+            <div class="status-label"><span>Turret Drive</span><span id="stat-turret">ONLINE</span></div>
+            <div class="status-bar-bg"><div id="bar-turret" class="status-bar-fill"></div></div>
+        </div>
+        <div class="status-item">
+            <div class="status-label"><span>FCS Link</span><span id="stat-fcs">ACTIVE</span></div>
+            <div class="status-bar-bg"><div id="bar-fcs" class="status-bar-fill"></div></div>
+        </div>
+        <div class="status-item">
+            <div class="status-label"><span>Armor Integrity</span><span id="stat-armor">100%</span></div>
+            <div class="status-bar-bg"><div id="bar-armor" class="status-bar-fill" style="width: 100%;"></div></div>
+        </div>
+    </div>
+
+    <div id="info">KLICKEN ZUM AKTIVIEREN | WASD / Stick: Fahren | MAUS / Stick: Zielen | 1/2 / Y: Waffe | F / B: Ein‑/Aussteigen</div>
+
+    <div id="weapon-ui">
+        WAFFE:<br>
+        <span id="wep1" class="active-weapon">[1] 35mm FLAK</span><br>
+        <span id="wep2">[2] MG42 (Dauerfeuer‑Drift)</span>
+        <div id="heat-gauge-wrap"><div id="heat-bar"></div></div>
+        <div id="controller-status">🎮 CONTROLLER: NICHT VERBUNDEN</div>
+    </div>
+
+    <div id="compass-container">
+        <div id="compass-strip">N --- 45 --- O --- 135 --- S --- 225 --- W --- 315 --- N</div>
+    </div>
+
+    <div id="tank-orientation">
+        <svg viewBox="0 0 100 100">
+            <!-- Wanne -->
+            <rect id="hull-icon" x="35" y="20" width="30" height="60" fill="none" stroke="#00f0ff" stroke-width="2" />
+            <!-- Turm -->
+            <g id="turret-icon">
+                <circle cx="50" cy="50" r="12" fill="none" stroke="#00f0ff" stroke-width="2" />
+                <line x1="50" y1="50" x2="50" y2="10" stroke="#00f0ff" stroke-width="4" />
+            </g>
+        </svg>
+    </div>
+
+    <div id="target-dist">RNG: ---</div>
+    <div id="speedometer">0.0 KM/H</div>
+    <div id="legacy-status">
+        SYSTEMS CHECK:<br>
+        ENGINE: <span class="status-ok">NOMINAL</span><br>
+        RADAR: <span class="status-ok">ACTIVE</span><br>
+        TRACKS: <span class="status-ok">OK</span>
+    </div>
+
+    <div id="crosshair">
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+            <line x1="50" y1="10" x2="50" y2="34" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <line x1="50" y1="66" x2="50" y2="90" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <line x1="10" y1="50" x2="34" y2="50" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <line x1="66" y1="50" x2="90" y2="50" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
+            <circle cx="50" cy="50" r="4" fill="none" stroke="#80f0e8" stroke-width="1.8" opacity="0.9" />
+            <circle cx="50" cy="50" r="1.5" fill="#80f0e8" opacity="0.9" />
+            <line x1="50" y1="40" x2="50" y2="44" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+            <line x1="50" y1="56" x2="50" y2="60" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+            <line x1="40" y1="50" x2="44" y2="50" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+            <line x1="56" y1="50" x2="60" y2="50" stroke="#80f0e8" stroke-width="1.4" opacity="0.5" />
+        </svg>
+    </div>
+
+    <div id="hud"></div>
+    <div id="hitmarker"></div>
+    <div id="lock-bar-wrap"><div id="lock-bar" style="width:100%"></div></div>
+    <div id="recoil-indicator">RECOIL 0.0°</div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+
+    <script>
+        const CONFIG = {
+            mouseSensitivity: 0.0025,
+            controllerSensitivity: 0.035,
+            deadzone: 0.15,
+            acceleration: 0.015,       // Etwas langsamer für mehr "Gewicht"
+            maxSpeed: 0.54,            // Entspricht ca. 65 km/h (0.54 * 120)
+            friction: 0.96,            // Rollt etwas länger aus
+            turnSpeed: 0.035,
+            turretInertia: 0.045,      
+            mgInertia: 0.12,           
+            recoilReturnFlak: 0.88,    
+            recoilReturnMg: 0.96,      
+            lockQualityRise: 0.04,     
+            lockQualityFall: 0.015,    
+        };
+
+        let targetYaw = 0, targetPitch = 0;             
+        let targetMgYaw = 0, targetMgPitch = 0;
+        let currentYaw = 0, currentPitch = 0;           
+        let currentMgYaw = 0, currentMgPitch = 0;
+        let recoilYaw = 0, recoilPitch = 0;             
+        let crosshairOffsetX = 0, crosshairOffsetY = 0; 
+        let speed = 0, turnVelocity = 0, shakeIntensity = 0;
+        let isPointerLocked = false;
+        let isFPSMode = false;
+        let activeWeapon = 1;
+        let isMouseDown = false;
+        let isGamepadShooting = false;
+        let lastShootTime = 0;
+        let shotCount = 0;
+
+        let isInsideTank = true;
+        let playerPos = new THREE.Vector3(0, 0, 0);
+        let playerYaw = 0;
+
+        let mgHeat = 0;
+        let trackOffsetL = 0;
+        let trackOffsetR = 0;
+        const trackSegments = [];
+        let lockQuality = 1.0;
+
+        // --- Sky Battle Variablen ---
+        let ufoInstancedMesh, planeInstancedMesh;
+        const skyShips = [];
+        const skyTracers = [];
+        const SHIP_COUNT_PER_SIDE = 50;
+
+        const keys = { w: false, a: false, s: false, d: false };
+        const prevGamepadButtons = {};
+        const bullets = [];
+        const miniOrbs = [];
+        let enemyOrb = null;
+        let orbSpeed = 1.8;
+        let orbTime = 0;
+        const shellPool = [];
+        const sparkPool = [];
+        const MAX_SHELLS = 80;
+        const MAX_SPARKS = 500;
+
+        function initPools() {
+            for (let i = 0; i < MAX_SHELLS; i++) {
+                const geo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.visible = false;
+                scene.add(mesh);
+                shellPool.push({ mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 0, active: false });
+            }
+            for (let i = 0; i < MAX_SPARKS; i++) {
+                // Icosahedron instead of Box for a rounder, more organic cloud look
+                const geo = new THREE.IcosahedronGeometry(0.1, 1);
+                const mat = new THREE.MeshBasicMaterial({
+                    color: 0x00ffff,
+                    transparent: true,
+                    opacity: 1.0,
+                    depthWrite: false
+                });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.visible = false;
+                scene.add(mesh);
+                sparkPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false, type: 'default' });
+            }
+        }
+
+        function initSkyBattle() {
+            if (typeof THREE.BufferGeometryUtils === 'undefined') {
+                console.warn("BufferGeometryUtils not loaded yet, retrying...");
+                setTimeout(initSkyBattle, 100);
+                return;
+            }
+
+            // --- UFO MODELL (Instanced) ---
+            const diskGeom = new THREE.CylinderGeometry(4, 4, 1.2, 12);
+            const domeGeom = new THREE.SphereGeometry(2, 8, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+            domeGeom.translate(0, 0.6, 0);
+            const ringGeom = new THREE.TorusGeometry(5, 0.2, 8, 16);
+            ringGeom.rotateX(Math.PI/2);
+
+            const ufoBaseGeom = THREE.BufferGeometryUtils.mergeBufferGeometries([diskGeom, domeGeom, ringGeom]);
+            const ufoMat = new THREE.MeshPhongMaterial({
+                color: 0x555555,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 0.5,
+                shininess: 100
+            });
+            ufoInstancedMesh = new THREE.InstancedMesh(ufoBaseGeom, ufoMat, SHIP_COUNT_PER_SIDE);
+            ufoInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(ufoInstancedMesh);
+
+            // --- FLUGZEUG MODELL (Instanced) ---
+            const bodyGeom = new THREE.BoxGeometry(1.5, 1.2, 8);
+            const wingGeom = new THREE.BoxGeometry(10, 0.2, 3);
+            const tailGeom = new THREE.BoxGeometry(3, 0.2, 1.5);
+            tailGeom.translate(0, 0.5, 3.5);
+            const planeBaseGeom = THREE.BufferGeometryUtils.mergeBufferGeometries([bodyGeom, wingGeom, tailGeom]);
+            const planeMat = new THREE.MeshPhongMaterial({
+                color: 0x334433,
+                emissive: 0xff00aa,
+                emissiveIntensity: 0.2,
+                shininess: 10
+            });
+            planeInstancedMesh = new THREE.InstancedMesh(planeBaseGeom, planeMat, SHIP_COUNT_PER_SIDE);
+            planeInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(planeInstancedMesh);
+
+            for (let i = 0; i < SHIP_COUNT_PER_SIDE * 2; i++) {
+                const isUfo = i < SHIP_COUNT_PER_SIDE;
+                const ship = {
+                    type: isUfo ? 'ufo' : 'plane',
+                    index: isUfo ? i : i - SHIP_COUNT_PER_SIDE,
+                    position: new THREE.Vector3(
+                        (Math.random() - 0.5) * 2500,
+                        250 + Math.random() * 400,
+                        (Math.random() - 0.5) * 2500
+                    ),
+                    velocity: new THREE.Vector3(),
+                    phase: Math.random() * Math.PI * 2,
+                    seed: Math.random(),
+                    lastFire: 0
+                };
+                skyShips.push(ship);
+            }
+
+            // Erhöhter Tracer-Pool
+            for (let i = 0; i < 60; i++) {
+                const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
+                const line = new THREE.Line(lineGeo, lineMat);
+                scene.add(line);
+                skyTracers.push({ mesh: line, life: 0 });
+            }
+        }
+
+        function updateSkyBattle() {
+            if (!ufoInstancedMesh || !planeInstancedMesh) return;
+
+            const time = Date.now() * 0.0005;
+            const tempMatrix = new THREE.Matrix4();
+            const tempQuat = new THREE.Quaternion();
+            const tempScale = new THREE.Vector3(1, 1, 1);
+            const lookTarget = new THREE.Vector3();
+
+            skyShips.forEach(ship => {
+                const s = ship.seed * 100;
+                const t = time * (0.2 + ship.seed * 0.2) + ship.phase;
+
+                // Völlig entkoppelte 3D Flugbahnen
+                // X und Z decken ein riesiges Feld ab, Y variiert stark in der Höhe
+                const targetX = Math.sin(t * 0.7 + s) * 1200 + Math.cos(t * 0.3) * 400;
+                const targetZ = Math.cos(t * 0.5 + s) * 1200 + Math.sin(t * 0.4) * 400;
+                const targetY = 150 + (Math.sin(t * 0.4 + s * 2) * 0.5 + 0.5) * 600 + Math.sin(t * 1.5) * 50;
+
+                const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
+
+                // Realistischere Trägheit: Schiffe "jagen" ihren Zielpunkt
+                const steer = targetPos.sub(ship.position).normalize().multiplyScalar(2.5);
+                ship.velocity.lerp(steer, 0.015);
+                ship.position.add(ship.velocity);
+
+                // Ausrichtung & "In die Kurve legen" (Banking)
+                lookTarget.copy(ship.position).add(ship.velocity);
+                tempMatrix.lookAt(ship.position, lookTarget, THREE.Object3D.DefaultUp);
+                tempQuat.setFromRotationMatrix(tempMatrix);
+
+                // Zusätzliches Rollen basierend auf Kurvenstärke
+                const sideSteer = Math.sin(t * 1.2) * 0.5;
+                const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), sideSteer);
+                tempQuat.multiply(rollingQuat);
+
+                tempMatrix.compose(ship.position, tempQuat, tempScale);
+                if (ship.type === 'ufo') {
+                    ufoInstancedMesh.setMatrixAt(ship.index, tempMatrix);
+                } else {
+                    planeInstancedMesh.setMatrixAt(ship.index, tempMatrix);
+                }
+
+                // Audio-Check: Fly-by Sounds für nahe Objekte
+                if (ship.position.distanceTo(camera.position) < 250) {
+                    if (Math.random() > 0.99) playFlyBy(ship.position, ship.velocity);
+                }
+            });
+
+            ufoInstancedMesh.instanceMatrix.needsUpdate = true;
+            planeInstancedMesh.instanceMatrix.needsUpdate = true;
+
+            // Combat Logic (Verbessert: Schießen über größere Distanzen am ganzen Himmel)
+            skyTracers.forEach(tracer => {
+                if (tracer.life <= 0) {
+                    if (Math.random() > 0.92) {
+                        const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
+                        // Suche einen Gegner irgendwo im Luftraum
+                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 800);
+                        if (target) {
+                            tracer.mesh.geometry.setFromPoints([shooter.position, target.position]);
+                            tracer.mesh.material.opacity = 1.0;
+                            tracer.mesh.material.color.set(shooter.type === 'ufo' ? 0x00f0ff : 0xff00aa);
+                            tracer.life = 25;
+                            // Sound für Schüsse
+                            if (shooter.position.distanceTo(camera.position) < 600) {
+                                playSkyExplosion(shooter.position, true);
+                            }
+                        }
+                    }
+                } else {
+                    tracer.life--;
+                    tracer.mesh.material.opacity *= 0.92;
+                }
+            });
+
+            if (Math.random() > 0.97) {
+                const flakPos = new THREE.Vector3(
+                    (Math.random() - 0.5) * 2000,
+                    300 + Math.random() * 500,
+                    (Math.random() - 0.5) * 2000
+                );
+                spawnAmbientFlak(flakPos);
+                playSkyExplosion(flakPos, true);
+            }
+        }
+
+        function spawnAmbientFlak(customPos = null) {
+            const pos = customPos || new THREE.Vector3(
+                (Math.random() - 0.5) * 2000,
+                300 + Math.random() * 500,
+                (Math.random() - 0.5) * 2000
+            );
+
+            createExplosion(pos, 0xffaa00);
+
+            const light = new THREE.PointLight(0xffaa00, 50, 400);
+            light.position.copy(pos);
+            scene.add(light);
+
+            let frames = 0;
+            const animateLight = () => {
+                frames++;
+                light.intensity *= 0.85;
+                if (frames > 20) {
+                    scene.remove(light);
+                    light.dispose();
+                } else {
+                    requestAnimationFrame(animateLight);
+                }
+            };
+            animateLight();
+        }
+
+        function getShell() {
+            for (let s of shellPool) {
+                if (!s.active) {
+                    s.active = true;
+                    s.mesh.visible = true;
+                    s.life = 60;
+                    return s;
+                }
+            }
+            const geo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+            const mesh = new THREE.Mesh(geo, mat);
+            scene.add(mesh);
+            const s = { mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 60, active: true };
+            shellPool.push(s);
+            return s;
+        }
+
+        function getSpark() {
+            for (let s of sparkPool) {
+                if (!s.active) {
+                    s.active = true;
+                    s.mesh.visible = true;
+                    s.life = 20;
+                    s.type = 'default';
+                    s.mesh.scale.set(1, 1, 1);
+                    s.mesh.material.opacity = 1.0;
+                    s.mesh.material.depthWrite = true;
+                    return s;
+                }
+            }
+            // Fallback if pool exhausted
+            const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true });
+            const mesh = new THREE.Mesh(geo, mat);
+            scene.add(mesh);
+            const s = { mesh, vel: new THREE.Vector3(), life: 20, active: true, type: 'default' };
+            sparkPool.push(s);
+            return s;
+        }
+
+        let audioCtx = null;
+        let masterReverb = null;
+        let enemyPanner = null;
+        let enemyAudioOsc = null;
+        let enemyAudioGain = null;
+        let turretServoOsc = null;
+        let turretServoGain = null;
+        let turretServoFilter = null;
+        let trackRattleNode = null;
+        let trackRattleGain = null;
+        let engineBassOsc = null;
+        let engineBassGain = null;
+        let enginePanner = null, trackPanner = null, turretPanner = null;
+        let vehicleFilter = null;
+        let engineBassOsc2 = null, engineBassGain2 = null;
+        let engineWaveshaper = null;
+        let trackClackTimer = 0;
+        let prevOrbPos = null;
+
+        function makeDistortionCurve(amount) {
+            const n = 44100;
+            const curve = new Float32Array(n);
+            for (let i = 0; i < n; i++) {
+                const x = (i * 2) / n - 1;
+                curve[i] = ((3 + amount) * x * 20 * Math.PI / 180) / (Math.PI + amount * Math.abs(x));
+            }
+            return curve;
+        }
+
+        function makePanner() {
+            const p = audioCtx.createPanner();
+            p.panningModel = 'HRTF';
+            p.distanceModel = 'inverse';
+            p.refDistance = 8;
+            p.maxDistance = 1000;
+            p.rolloffFactor = 1;
+            return p;
+        }
+
+        function initContinuousAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const now = audioCtx.currentTime;
+
+            masterReverb = audioCtx.createConvolver();
+            const rate = audioCtx.sampleRate;
+            const length = rate * 1.5;
+            const impulse = audioCtx.createBuffer(2, length, rate);
+            const left = impulse.getChannelData(0);
+            const right = impulse.getChannelData(1);
+            for (let i = 0; i < length; i++) {
+                const decay = Math.exp(-i / (rate * 0.3));
+                left[i] = (Math.random() * 2 - 1) * decay;
+                right[i] = (Math.random() * 2 - 1) * decay;
+            }
+            masterReverb.buffer = impulse;
+            const reverbGain = audioCtx.createGain();
+            reverbGain.gain.setValueAtTime(0.4, now);
+            masterReverb.connect(reverbGain);
+            reverbGain.connect(audioCtx.destination);
+
+            vehicleFilter = audioCtx.createBiquadFilter();
+            vehicleFilter.type = 'lowpass';
+            vehicleFilter.frequency.setValueAtTime(5000, now);
+            vehicleFilter.Q.setValueAtTime(0.5, now);
+            vehicleFilter.connect(audioCtx.destination);
+            vehicleFilter.connect(masterReverb);
+
+            enemyPanner = audioCtx.createPanner();
+            enemyPanner.panningModel = 'HRTF';
+            enemyPanner.distanceModel = 'inverse';
+            enemyPanner.refDistance = 10;
+            enemyPanner.maxDistance = 1000;
+            enemyPanner.rolloffFactor = 1;
+
+            enemyAudioOsc = audioCtx.createOscillator();
+            enemyAudioOsc.type = 'sawtooth';
+            enemyAudioOsc.frequency.setValueAtTime(70, now);
+            const enemyFilter = audioCtx.createBiquadFilter();
+            enemyFilter.type = 'lowpass';
+            enemyFilter.frequency.setValueAtTime(300, now);
+            enemyAudioGain = audioCtx.createGain();
+            enemyAudioGain.gain.setValueAtTime(0.2, now);
+            enemyAudioOsc.connect(enemyFilter);
+            enemyFilter.connect(enemyPanner);
+            enemyPanner.connect(audioCtx.destination);
+            enemyPanner.connect(masterReverb);
+            enemyAudioOsc.start();
+
+            turretServoOsc = audioCtx.createOscillator();
+            turretServoOsc.type = 'sawtooth';
+            turretServoOsc.frequency.setValueAtTime(95, now);
+            turretServoFilter = audioCtx.createBiquadFilter();
+            turretServoFilter.type = 'bandpass';
+            turretServoFilter.frequency.setValueAtTime(350, now);
+            turretServoFilter.Q.setValueAtTime(6.0, now);
+            turretServoGain = audioCtx.createGain();
+            turretServoGain.gain.setValueAtTime(0, now);
+            turretPanner = makePanner();
+            turretServoOsc.connect(turretServoFilter);
+            turretServoFilter.connect(turretServoGain);
+            turretServoGain.connect(turretPanner);
+            turretPanner.connect(vehicleFilter);
+            turretServoOsc.start();
+
+            const bufSize = audioCtx.sampleRate * 2;
+            const noiseBuffer = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufSize; i++) {
+                output[i] = (Math.random() * 2 - 1) * Math.sin(i * 0.1);
+            }
+            trackRattleNode = audioCtx.createBufferSource();
+            trackRattleNode.buffer = noiseBuffer;
+            trackRattleNode.loop = true;
+            const trackFilter = audioCtx.createBiquadFilter();
+            trackFilter.type = 'bandpass';
+            trackFilter.frequency.setValueAtTime(800, now);
+            trackFilter.Q.setValueAtTime(3.0, now);
+            trackRattleGain = audioCtx.createGain();
+            trackRattleGain.gain.setValueAtTime(0, now);
+            trackPanner = makePanner();
+            trackRattleNode.connect(trackFilter);
+            trackFilter.connect(trackRattleGain);
+            trackRattleGain.connect(trackPanner);
+            trackPanner.connect(vehicleFilter);
+            trackRattleNode.start();
+
+            engineWaveshaper = audioCtx.createWaveShaper();
+            engineWaveshaper.curve = makeDistortionCurve(6);
+            engineWaveshaper.oversample = '2x';
+            enginePanner = makePanner();
+
+            engineBassOsc = audioCtx.createOscillator();
+            engineBassOsc.type = 'triangle';
+            engineBassOsc.frequency.setValueAtTime(45, now);
+            const engineFilter = audioCtx.createBiquadFilter();
+            engineFilter.type = 'lowpass';
+            engineFilter.frequency.setValueAtTime(120, now);
+            engineBassGain = audioCtx.createGain();
+            engineBassGain.gain.setValueAtTime(0.12, now);
+            engineBassOsc.connect(engineFilter);
+            engineFilter.connect(engineBassGain);
+            engineBassGain.connect(engineWaveshaper);
+            engineBassOsc.start();
+
+            engineBassOsc2 = audioCtx.createOscillator();
+            engineBassOsc2.type = 'sawtooth';
+            engineBassOsc2.detune.setValueAtTime(9, now);
+            engineBassOsc2.frequency.setValueAtTime(45, now);
+            const engineFilter2 = audioCtx.createBiquadFilter();
+            engineFilter2.type = 'lowpass';
+            engineFilter2.frequency.setValueAtTime(90, now);
+            engineBassGain2 = audioCtx.createGain();
+            engineBassGain2.gain.setValueAtTime(0.05, now);
+            engineBassOsc2.connect(engineFilter2);
+            engineFilter2.connect(engineBassGain2);
+            engineBassGain2.connect(engineWaveshaper);
+            engineBassOsc2.start();
+
+            engineWaveshaper.connect(enginePanner);
+            enginePanner.connect(vehicleFilter);
+        }
+
+        function playTrackClack(intensity) {
+            if (!audioCtx || !trackPanner) return;
+            const now = audioCtx.currentTime;
+            const dur = 0.045;
+            const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+            const d = buf.getChannelData(0);
+            for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.3));
+            const src = audioCtx.createBufferSource();
+            src.buffer = buf;
+            const filt = audioCtx.createBiquadFilter();
+            filt.type = 'bandpass';
+            filt.frequency.setValueAtTime(500 + Math.random() * 500, now);
+            filt.Q.setValueAtTime(2.0, now);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.18 * intensity, now);
+            src.connect(filt);
+            filt.connect(g);
+            g.connect(trackPanner);
+            src.start(now);
+            src.stop(now + dur);
+        }
+
+        function playHitRumble() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const o = audioCtx.createOscillator();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(95, now);
+            o.frequency.exponentialRampToValueAtTime(28, now + 0.25);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.5, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            o.connect(g);
+            g.connect(audioCtx.destination);
+            g.connect(masterReverb);
+            o.start(now);
+            o.stop(now + 0.3);
+        }
+
+        function playSwitchClick() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const o = audioCtx.createOscillator();
+            o.type = 'square';
+            o.frequency.setValueAtTime(1400, now);
+            o.frequency.exponentialRampToValueAtTime(350, now + 0.03);
+            const g = audioCtx.createGain();
+            g.gain.setValueAtTime(0.22, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+            o.connect(g);
+            g.connect(audioCtx.destination);
+            o.start(now);
+            o.stop(now + 0.045);
+        }
+
+        function triggerPlayerTakeHit() {
+            const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+            for (let gp of gamepads) {
+                if (gp && gp.vibrationActuator) {
+                    gp.vibrationActuator.playEffect("dual-rumble", {
+                        startDelay: 0,
+                        duration: 500,
+                        weakMagnitude: 1.0,
+                        strongMagnitude: 1.0
+                    });
+                }
+            }
+
+            shakeIntensity = 3.5;
+            targetYaw += (Math.random() - 0.5) * 0.5;
+            targetPitch += (Math.random() - 0.5) * 0.4;
+            recoilPitch += 8.0;
+
+            // Visual Shrapnel Burst (Debris from hull)
+            const hullPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : camera.position.clone();
+            for (let i = 0; i < 25; i++) {
+                const sp = getSpark();
+                sp.mesh.position.copy(hullPos);
+                // Dull metallic, glowing orange and dark grey
+                const col = Math.random();
+                sp.mesh.material.color.setHex(col > 0.6 ? 0xff4400 : (col > 0.3 ? 0x888888 : 0x444444));
+                sp.vel.set((Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 4.0);
+                sp.life = 60 + Math.random() * 40;
+                const s = 1.0 + Math.random() * 2.0;
+                sp.mesh.scale.set(s, s, s);
+            }
+
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+
+                // 1. Armor Puncture Spike (The "Piercing" feel)
+                const spike = audioCtx.createOscillator();
+                const spikeGain = audioCtx.createGain();
+                spike.type = 'sine';
+                spike.frequency.setValueAtTime(6000, now);
+                spike.frequency.exponentialRampToValueAtTime(2000, now + 0.03);
+                spikeGain.gain.setValueAtTime(0.8, now);
+                spikeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+                spike.connect(spikeGain);
+                spikeGain.connect(audioCtx.destination);
+                spike.start(now);
+                spike.stop(now + 0.04);
+
+                // 2. Concussive Sub-Boom (The "Thud")
+                const boom = audioCtx.createOscillator();
+                const boomGain = audioCtx.createGain();
+                boom.type = 'sine';
+                boom.frequency.setValueAtTime(80, now);
+                boom.frequency.exponentialRampToValueAtTime(20, now + 0.6);
+                boomGain.gain.setValueAtTime(1.2, now);
+                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                boom.connect(boomGain);
+                boomGain.connect(audioCtx.destination);
+                boom.start(now);
+                boom.stop(now + 0.8);
+
+                // 3. Armor Tearing (Square/Sawtooth mix)
+                const tear = audioCtx.createOscillator();
+                const tearGain = audioCtx.createGain();
+                const tearFilter = audioCtx.createBiquadFilter();
+                tear.type = 'sawtooth';
+                tear.frequency.setValueAtTime(400, now);
+                tear.frequency.exponentialRampToValueAtTime(900, now + 0.15);
+                tearFilter.type = 'bandpass';
+                tearFilter.frequency.setValueAtTime(2000, now);
+                tearFilter.Q.value = 8;
+                tearGain.gain.setValueAtTime(0.6, now);
+                tearGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                tear.connect(tearFilter);
+                tearFilter.connect(tearGain);
+                tearGain.connect(audioCtx.destination);
+                tear.start(now);
+                tear.stop(now + 0.3);
+
+                // 4. Inharmonic Hull Resonance (Dissonant Metallic Ring)
+                // Using non-integer ratios for metallic character
+                [185.3, 311.7, 466.2, 831.4].forEach(freq => {
+                    const ring = audioCtx.createOscillator();
+                    const ringGain = audioCtx.createGain();
+                    ring.type = 'triangle';
+                    ring.frequency.setValueAtTime(freq, now);
+                    ringGain.gain.setValueAtTime(0.12, now);
+                    ringGain.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+                    ring.connect(ringGain);
+                    ringGain.connect(audioCtx.destination);
+                    ring.start(now);
+                    ring.stop(now + 2.5);
+                });
+
+                // 5. High-Velocity Shrapnel (Pings & Ricochets)
+                for (let i = 0; i < 15; i++) {
+                    const sDelay = Math.random() * 0.3;
+                    const shrap = audioCtx.createOscillator();
+                    const shrapG = audioCtx.createGain();
+                    shrap.type = 'square';
+                    shrap.frequency.setValueAtTime(4000 + Math.random() * 5000, now + sDelay);
+                    shrap.frequency.exponentialRampToValueAtTime(800, now + sDelay + 0.08);
+                    shrapG.gain.setValueAtTime(0, now);
+                    shrapG.gain.setValueAtTime(0.15, now + sDelay);
+                    shrapG.gain.exponentialRampToValueAtTime(0.001, now + sDelay + 0.12);
+                    shrap.connect(shrapG);
+                    shrapG.connect(audioCtx.destination);
+                    shrap.start(now + sDelay);
+                    shrap.stop(now + sDelay + 0.15);
+                }
+
+                // 6. Impact Noise & Debris
+                const noise = audioCtx.createBufferSource();
+                const dur = 1.0;
+                const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+                const d = noiseBuf.getChannelData(0);
+                for (let i = 0; i < d.length; i++) {
+                    const env = Math.exp(-i / (audioCtx.sampleRate * 0.15));
+                    d[i] = (Math.random() * 2 - 1) * env;
+                    if (Math.random() > 0.985) d[i] *= 3.5; // Sharp debris peaks
+                }
+                noise.buffer = noiseBuf;
+                const noiseFilter = audioCtx.createBiquadFilter();
+                noiseFilter.type = 'lowpass';
+                noiseFilter.frequency.setValueAtTime(2500, now);
+                const noiseGain = audioCtx.createGain();
+                noiseGain.gain.setValueAtTime(1.5, now);
+                noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+                noise.connect(noiseFilter);
+                noiseFilter.connect(noiseGain);
+                noiseGain.connect(audioCtx.destination);
+                noise.start(now);
+
+                if (vehicleFilter) {
+                    vehicleFilter.frequency.setValueAtTime(40, now); // Strong concussive muffling
+                    vehicleFilter.frequency.exponentialRampToValueAtTime(isFPSMode ? 850 : 5000, now + 3.5);
+                }
+            }
+
+            document.body.style.backgroundColor = '#ff0000';
+            const glitchOverlay = document.getElementById('glitch-overlay');
+            const warningText = document.getElementById('warning-text');
+            glitchOverlay.style.opacity = '1';
+            warningText.style.opacity = '1';
+
+            setTimeout(() => { document.body.style.backgroundColor = '#000'; }, 80);
+            setTimeout(() => { 
+                glitchOverlay.style.opacity = '0.4';
+                warningText.style.opacity = '0';
+            }, 200);
+            setTimeout(() => { glitchOverlay.style.opacity = '0'; }, 500);
+        }
+
+        function playShotSound(type) {
+            if (!audioCtx) initContinuousAudio();
+            const now = audioCtx.currentTime;
+            if (type === 'flak') {
+                const bass = audioCtx.createOscillator();
+                const bassG = audioCtx.createGain();
+                bass.type = 'sine';
+                bass.frequency.setValueAtTime(320, now);
+                bass.frequency.exponentialRampToValueAtTime(15, now + 0.15);
+                bassG.gain.setValueAtTime(1.6, now);
+                bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+                bass.connect(bassG);
+                bassG.connect(audioCtx.destination);
+                bassG.connect(masterReverb);
+                bass.start(now);
+                bass.stop(now + 0.4);
+
+                const noise = audioCtx.createBufferSource();
+                const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.5, audioCtx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < buf.length; i++) data[i] = Math.random() * 2 - 1;
+                noise.buffer = buf;
+                const fil = audioCtx.createBiquadFilter();
+                fil.type = 'lowpass';
+                fil.frequency.setValueAtTime(1600, now);
+                fil.frequency.exponentialRampToValueAtTime(110, now + 0.35);
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(1.1, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                noise.connect(fil);
+                fil.connect(noiseG);
+                noiseG.connect(audioCtx.destination);
+                noiseG.connect(masterReverb);
+                noise.start(now);
+                noise.stop(now + 0.5);
+            } else {
+                const sub = audioCtx.createOscillator();
+                const subG = audioCtx.createGain();
+                sub.type = 'sine';
+                sub.frequency.setValueAtTime(150, now);
+                sub.frequency.exponentialRampToValueAtTime(30, now + 0.03);
+                subG.gain.setValueAtTime(0.5, now);
+                subG.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+                sub.connect(subG);
+                subG.connect(audioCtx.destination);
+                subG.connect(masterReverb);
+                sub.start(now);
+                sub.stop(now + 0.03);
+
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(850, now);
+                osc.frequency.exponentialRampToValueAtTime(100, now + 0.04);
+                g.gain.setValueAtTime(0.6, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                g.connect(masterReverb);
+                osc.start(now);
+                osc.stop(now + 0.045);
+
+                const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.04, audioCtx.sampleRate);
+                const noiseData = noiseBuf.getChannelData(0);
+                for (let i = 0; i < noiseBuf.length; i++) noiseData[i] = Math.random() * 2 - 1;
+                const noiseSrc = audioCtx.createBufferSource();
+                noiseSrc.buffer = noiseBuf;
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.setValueAtTime(1000, now);
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(0.5, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.01, now + 0.04);
+                noiseSrc.connect(filter);
+                filter.connect(noiseG);
+                noiseG.connect(audioCtx.destination);
+                noiseG.connect(masterReverb);
+                noiseSrc.start(now);
+            }
+        }
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000002);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 4000);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0x00f0ff, 2.5);
+        dirLight.position.set(100, 200, 100);
+        scene.add(dirLight);
+        const dirLight2 = new THREE.DirectionalLight(0xff00aa, 1.5);
+        dirLight2.position.set(-100, -50, -100);
+        scene.add(dirLight2);
+
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremGenerator.compileCubemapShader();
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x050515);
+        const envLight1 = new THREE.PointLight(0x00ffff, 50, 500);
+        envLight1.position.set(0, 100, 0);
+        envScene.add(envLight1);
+        const envLight2 = new THREE.PointLight(0xff00aa, 50, 500);
+        envLight2.position.set(0, -100, 0);
+        envScene.add(envLight2);
+        const envCubeMap = pmremGenerator.fromScene(envScene).texture;
+
+        const renderScene = new THREE.RenderPass(scene, camera);
+        const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.3, 0.4, 0.05);
+        const composer = new THREE.EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        scene.add(new THREE.GridHelper(600, 120, 0x004488, 0x001122));
+
+        (function createStarfield() {
+            const starCount = 3000;
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(starCount * 3);
+            const cols = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                const radius = 1000 + Math.random() * 800;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(Math.random() * 0.9);
+                pos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+                pos[i * 3 + 1] = Math.max(80, radius * Math.cos(phi));
+                pos[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+                cols[i * 3] = Math.random() * 0.3 + 0.7;
+                cols[i * 3 + 1] = Math.random() * 0.3 + 0.7;
+                cols[i * 3 + 2] = 1.0;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+            scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, vertexColors: true, transparent: true,
+                    blending: THREE.AdditiveBlending, depthWrite: false })));
+        })();
+
+        const planetGroup = new THREE.Group();
+        planetGroup.position.set(-400, 300, -900);
+        const planetMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(120, 32, 32),
+            new THREE.MeshStandardMaterial({ color: 0x0044aa, roughness: 0.8, emissive: 0x001133 })
+        );
+        planetGroup.add(planetMesh);
+        const ringMesh = new THREE.Mesh(
+            new THREE.RingGeometry(150, 240, 64),
+            new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.4 })
+        );
+        ringMesh.rotation.x = Math.PI / 3;
+        planetGroup.add(ringMesh);
+        scene.add(planetGroup);
+
+        function createEnemyOrb() {
+            const group = new THREE.Group();
+            const chromeMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                metalness: 1.0,
+                roughness: 0.05,
+                envMap: envCubeMap,
+                envMapIntensity: 2.5
+            });
+            group.add(new THREE.Mesh(new THREE.SphereGeometry(2.5, 32, 32), chromeMat));
+            group.add(new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(3.1, 2)),
+                new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.5 })
+            ));
+            scene.add(group);
+            return group;
+        }
+
+        function spawnMiniOrbs(pos, impactVel) {
+            for (let i = 0; i < 6; i++) {
+                const mat = new THREE.MeshStandardMaterial({
+                    color: 0x00f0ff,
+                    metalness: 0.9,
+                    roughness: 0.1,
+                    emissive: 0x004466
+                });
+                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 16), mat);
+                // Mini-Orbs starten nah beieinander
+                mesh.position.copy(pos).add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2
+                ));
+
+                // Erben den Rückstoß-Impuls + kleine Eigenstreuung
+                const vel = impactVel.clone().add(new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.5,
+                    (Math.random() - 0.5) * 0.5,
+                    (Math.random() - 0.5) * 0.5
+                ));
+
+                scene.add(mesh);
+                miniOrbs.push({ mesh, vel, life: 1000, shot: false }); // Sehr hohe Lebensdauer
+            }
+        }
+
+        function createMiniExplosion(pos, color = 0x00f0ff) {
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                const panner = audioCtx.createPanner();
+                panner.panningModel = 'HRTF';
+                panner.positionX.setValueAtTime(pos.x, now);
+                panner.positionY.setValueAtTime(pos.y, now);
+                panner.positionZ.setValueAtTime(pos.z, now);
+                panner.connect(audioCtx.destination);
+                panner.connect(masterReverb);
+
+                // Small pop/crack
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(150 + Math.random() * 100, now);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.1);
+                g.gain.setValueAtTime(0.3, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.connect(g);
+                g.connect(panner);
+                osc.start(now);
+                osc.stop(now + 0.1);
+
+                // High pitch "metal" tinkle
+                const tinkle = audioCtx.createOscillator();
+                const tinkleG = audioCtx.createGain();
+                tinkle.type = 'sine';
+                tinkle.frequency.setValueAtTime(2000 + Math.random() * 2000, now);
+                tinkleG.gain.setValueAtTime(0.15, now);
+                tinkleG.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                tinkle.connect(tinkleG);
+                tinkleG.connect(panner);
+                tinkle.start(now);
+                tinkle.stop(now + 0.05);
+            }
+
+            for (let i = 0; i < 8; i++) {
+                const sp = getSpark();
+                sp.mesh.position.copy(pos);
+                sp.mesh.material.color.setHex(color);
+                sp.vel.set((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2);
+                sp.life = 15;
+            }
+        }
+
+        function playSkyExplosion(pos, isAmbient = false) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dist = pos.distanceTo(camera.position);
+            if (dist > 1500) return; // Zu weit weg
+
+            const panner = audioCtx.createPanner();
+            panner.panningModel = 'HRTF';
+            panner.positionX.setValueAtTime(pos.x, now);
+            panner.positionY.setValueAtTime(pos.y, now);
+            panner.positionZ.setValueAtTime(pos.z, now);
+            panner.connect(masterReverb);
+
+            // Tiefes Grollen (The "OOMPH")
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(40 + Math.random() * 20, now);
+            osc.frequency.exponentialRampToValueAtTime(10, now + 1.5);
+
+            // Lautstärke nimmt mit Distanz ab (Quadratisch für Realismus)
+            const volume = Math.max(0, 1.0 - (dist / 1500));
+            g.gain.setValueAtTime(isAmbient ? volume * 0.4 : volume * 1.5, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+
+            // Tiefpass-Filter für Distanz-Muffeling
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(Math.max(100, 3000 - dist * 2), now);
+
+            osc.connect(filter);
+            filter.connect(g);
+            g.connect(panner);
+
+            osc.start(now);
+            osc.stop(now + 2.0);
+
+            // Weit entferntes Echo-Rauschen
+            if (volume > 0.4) {
+                const noise = audioCtx.createBufferSource();
+                const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 1.0, audioCtx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.1));
+                noise.buffer = buf;
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(volume * 0.2, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                noise.connect(noiseG);
+                noiseG.connect(panner);
+                noise.start(now);
+            }
+        }
+
+        function playFlyBy(shipPos, velocity) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+
+            const panner = audioCtx.createPanner();
+            panner.panningModel = 'HRTF';
+            panner.positionX.setValueAtTime(shipPos.x, now);
+            panner.positionY.setValueAtTime(shipPos.y, now);
+            panner.positionZ.setValueAtTime(shipPos.z, now);
+            panner.connect(audioCtx.destination);
+
+            // Komplexer Triebwerks-Sound (Shepard-Tone-ähnlich oder Jet)
+            const osc1 = audioCtx.createOscillator();
+            const osc2 = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+
+            osc1.type = 'sawtooth';
+            osc2.type = 'square';
+
+            // Doppler-Effekt Simulation
+            const freq = 120 + Math.random() * 50;
+            osc1.frequency.setValueAtTime(freq * 1.5, now);
+            osc2.frequency.setValueAtTime(freq * 0.8, now);
+            osc1.frequency.exponentialRampToValueAtTime(freq * 0.5, now + 1.2);
+            osc2.frequency.exponentialRampToValueAtTime(freq * 0.3, now + 1.2);
+
+            g.gain.setValueAtTime(0, now);
+            g.gain.linearRampToValueAtTime(0.15, now + 0.3);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(800, now);
+            filter.Q.setValueAtTime(1.0, now);
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(g);
+            g.connect(panner);
+
+            osc1.start(now);
+            osc2.start(now);
+            osc1.stop(now + 1.2);
+            osc2.stop(now + 1.2);
+        }
+
+        enemyOrb = createEnemyOrb();
+
+        function createUfoPrototype() {
+            const group = new THREE.Group();
+            const ufoMat = new THREE.MeshStandardMaterial({ color: 0x888899, metalness: 0.9, roughness: 0.2, envMap: envCubeMap });
+            const saucer = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 1.2, 32), ufoMat);
+            group.add(saucer);
+            const domeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.6 });
+            const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
+            dome.position.y = 0.6;
+            group.add(dome);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xff00aa, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(new THREE.RingGeometry(6.2, 6.8, 32), ringMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = -0.6;
+            group.add(ring);
+
+            // Organische Tentakel (Refined & Individualized)
+            const tentacles = [];
+            const tentacleCount = 8;
+            const baseTentacleMat = new THREE.MeshStandardMaterial({
+                color: 0x1a0022,
+                emissive: 0x330044,
+                roughness: 0.8,
+                metalness: 0.2
+            });
+
+            for (let i = 0; i < tentacleCount; i++) {
+                const tentacleGroup = new THREE.Group();
+                const angle = (i / tentacleCount) * Math.PI * 2;
+                const radius = 3.8;
+                tentacleGroup.position.set(Math.cos(angle) * radius, -0.4, Math.sin(angle) * radius);
+
+                const tMat = baseTentacleMat.clone();
+                const tipMat = new THREE.MeshStandardMaterial({
+                    color: 0x00f0ff,
+                    emissive: 0x00f0ff,
+                    emissiveIntensity: 2
+                });
+
+                const segments = [];
+                let parent = tentacleGroup;
+                const segmentCount = 20;
+
+                for (let j = 0; j < segmentCount; j++) {
+                    const thickness = 0.45 * Math.pow(1 - j / segmentCount, 0.7);
+                    const segHeight = 1.3;
+                    const segGeo = new THREE.CylinderGeometry(thickness * 0.8, thickness, segHeight, 8);
+                    const segment = new THREE.Mesh(segGeo, tMat);
+                    segment.position.y = -segHeight / 2;
+
+                    const pivot = new THREE.Group();
+                    parent.add(pivot);
+                    pivot.add(segment);
+
+                    if (j > 0) pivot.position.y = -segHeight;
+
+                    if (j === segmentCount - 1) {
+                        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), tipMat);
+                        tip.position.y = -segHeight * 0.6;
+                        pivot.add(tip);
+                        segments.tip = tip;
+                    }
+
+                    segments.push(pivot);
+                    parent = pivot;
+                }
+                group.add(tentacleGroup);
+                tentacles.push({ segments, mat: tMat, tipMat });
+            }
+
+            const launchLight = new THREE.PointLight(0xff00aa, 0, 40);
+            launchLight.position.y = -1;
+            group.add(launchLight);
+
+            group.position.set(120, 80, -150);
+            scene.add(group);
+
+            return { group, ringMat, launchLight, tentacles };
+        }
+        const ufoData = createUfoPrototype();
+        const ufoPrototype = ufoData.group;
+
+        function respawnOrb() {
+            if (ufoPrototype) {
+                // Launch from the bottom of the UFO
+                enemyOrb.position.copy(ufoPrototype.position);
+                enemyOrb.position.y -= 2.0;
+
+                // Visual feedback: UFO ring flashes when launching
+                ufoData.ringMat.color.setHex(0xffffff);
+                ufoData.launchLight.intensity = 15;
+            } else {
+                const angle = Math.random() * Math.PI * 2;
+                const distance = 500 + Math.random() * 300;
+                enemyOrb.position.x = Math.cos(angle) * distance;
+                enemyOrb.position.z = Math.sin(angle) * distance;
+                enemyOrb.position.y = 30 + Math.random() * 40;
+            }
+            orbTime = 0;
+        }
+        respawnOrb();
+
+        function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15, wireframe = false, opacity = 1.0) {
+            const group = new THREE.Group();
+            group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+                color: fillColor,
+                transparent: opacity < 1.0,
+                opacity: opacity,
+                wireframe: wireframe
+            })));
+            group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({
+                color: lineColor,
+                linewidth: 4.0 // Noch dickere Linien für maximale Präsenz
+            })));
+            return group;
+        }
+
+        const gepardGroup = new THREE.Group();
+        scene.add(gepardGroup);
+
+        // --- Hauptwanne (Chassis) ---
+        const hull = createGlowComponent(new THREE.BoxGeometry(3.6, 1.2, 6.2), 0x00f0ff);
+        hull.position.y = 1.0;
+        gepardGroup.add(hull);
+
+        // Deckplatte (Zusatzpanzerung)
+        const hullTop = createGlowComponent(new THREE.BoxGeometry(3.4, 0.2, 5.8), 0x00f0ff);
+        hullTop.position.y = 1.7;
+        gepardGroup.add(hullTop);
+
+        // Heck-Auspuff / Engine Vent
+        const exhaust = createGlowComponent(new THREE.BoxGeometry(2.8, 0.6, 0.4), 0x00f0ff);
+        exhaust.position.set(0, 1.3, 3.2);
+        gepardGroup.add(exhaust);
+
+        // Seitenschürzen (Armor Skirts) - Verleihen dem Panzer mehr Masse
+        const skirtGeo = new THREE.BoxGeometry(0.1, 0.9, 6.2);
+        const leftSkirt = createGlowComponent(skirtGeo, 0x00f0ff, 0x020a15);
+        leftSkirt.position.set(-2.6, 0.9, 0);
+        gepardGroup.add(leftSkirt);
+        const rightSkirt = createGlowComponent(skirtGeo, 0x00f0ff, 0x020a15);
+        rightSkirt.position.set(2.6, 0.9, 0);
+        gepardGroup.add(rightSkirt);
+
+        // --- Ketten & Laufwerk ---
+        function createTrack(side) {
+            const trackGroup = new THREE.Group();
+
+            // Innerer "Kern" der Kette - Schlanker gemacht
+            const coreGeo = new THREE.BoxGeometry(0.9, 0.72, 6.3);
+            const trackCore = createGlowComponent(coreGeo, 0x0088ff, 0x050a10, false, 1.0);
+            trackGroup.add(trackCore);
+
+            // Kettenglieder (Segmente) - Filigraner gestaltet
+            const numSegments = 55;
+            const linkGeo = new THREE.BoxGeometry(1.05, 0.12, 0.32);
+            for (let i = 0; i < numSegments; i++) {
+                const seg = createGlowComponent(linkGeo, 0x00f0ff, 0x101a20, false, 1.0);
+                trackGroup.add(seg);
+                trackSegments.push({
+                    mesh: seg,
+                    index: i,
+                    side: side,
+                    total: numSegments
+                });
+            }
+
+            // Laufräder
+            const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.4, 12);
+            for(let i = 0; i < 6; i++) {
+                const wheel = createGlowComponent(wheelGeo, 0x00f0ff, 0x020a15);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(0, -0.05, -2.5 + i * 1.0);
+                wheel.userData.isWheel = true;
+                wheel.userData.side = (side === -1) ? 'left' : 'right';
+                trackGroup.add(wheel);
+            }
+
+            // Schutzbleche
+            const fender = createGlowComponent(new THREE.BoxGeometry(1.1, 0.15, 6.6), 0x00f0ff);
+            fender.position.y = 0.55;
+            trackGroup.add(fender);
+
+            trackGroup.position.set(side * 2.1, 0.5, 0);
+            return trackGroup;
+        }
+        gepardGroup.add(createTrack(-1)); // Links
+        gepardGroup.add(createTrack(1));  // Rechts
+
+        // --- Turm ---
+        const tankTurret = new THREE.Group();
+        tankTurret.position.set(0, 1.8, 0.3);
+        gepardGroup.add(tankTurret);
+
+        const turretBody = createGlowComponent(new THREE.BoxGeometry(2.7, 1.3, 3.4), 0x00f0ff);
+        turretBody.position.y = 0.65;
+        tankTurret.add(turretBody);
+
+        // Turm-Luke
+        const hatch = createGlowComponent(new THREE.CylinderGeometry(0.5, 0.5, 0.15, 16), 0x00f0ff);
+        hatch.position.set(0.6, 1.35, -0.2);
+        tankTurret.add(hatch);
+
+        // Radar-Anlage (Heck des Turms)
+        const radarPole = createGlowComponent(new THREE.CylinderGeometry(0.1, 0.1, 1.2, 8), 0x00f0ff);
+        radarPole.position.set(0, 1.2, 1.5);
+        tankTurret.add(radarPole);
+
+        const radarDishGroup = new THREE.Group();
+        radarDishGroup.position.set(0, 1.8, 1.5);
+        tankTurret.add(radarDishGroup);
+        const dish = createGlowComponent(new THREE.BoxGeometry(2.0, 0.6, 0.1), 0x00f0ff);
+        radarDishGroup.add(dish);
+
+        // Radar-Scanner-Strahl (Optischer Effekt)
+        const radarBeamGeo = new THREE.PlaneGeometry(1.5, 3.0);
+        const radarBeam = new THREE.Mesh(radarBeamGeo, new THREE.MeshBasicMaterial({
+            color: 0x00ffcc,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending
+        }));
+        radarBeam.rotation.x = -Math.PI / 2.5;
+        radarBeam.position.z = -1.5;
+        radarDishGroup.add(radarBeam);
+
+        // Antenne
+        const antennaBase = createGlowComponent(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), 0x00f0ff);
+        antennaBase.position.set(-0.8, 1.3, 0.8);
+        tankTurret.add(antennaBase);
+        const antennaWire = createGlowComponent(new THREE.CylinderGeometry(0.01, 0.02, 2.5, 6), 0x00f0ff);
+        antennaWire.position.y = 1.25;
+        antennaBase.add(antennaWire);
+        window.antennaWire = antennaWire; // Global verfügbar für Animation
+
+        const barrelPivot = new THREE.Group();
+        barrelPivot.position.set(0, 0.8, -1.0);
+        tankTurret.add(barrelPivot);
+
+        const gunGeo = new THREE.CylinderGeometry(0.12, 0.15, 5.0, 12);
+        function createGepardGun(side) {
+            const gun = createGlowComponent(gunGeo, 0x00ffff);
+            gun.rotation.x = Math.PI / 2;
+            gun.position.set(side * 1.5, 0.1, -1.8);
+
+            // Mündungsfeuerdämpfer (Spitze)
+            const muzzle = createGlowComponent(new THREE.CylinderGeometry(0.18, 0.12, 0.4, 12), 0x00ffff);
+            muzzle.position.y = -2.6;
+            gun.add(muzzle);
+            return gun;
+        }
+        barrelPivot.add(createGepardGun(-1));
+        barrelPivot.add(createGepardGun(1));
+
+        // MG (Oben auf dem Turm)
+        const mgBaseGroup = new THREE.Group();
+        mgBaseGroup.position.set(-0.6, 2.5, -0.2);
+        gepardGroup.add(mgBaseGroup);
+        const mgPivot = new THREE.Group();
+        mgBaseGroup.add(mgPivot);
+        const mgBody = createGlowComponent(new THREE.BoxGeometry(0.25, 0.25, 1.0), 0xff00aa);
+        mgPivot.add(mgBody);
+        const mgBarrelMat = new THREE.MeshBasicMaterial({ color: 0xff00aa });
+        const mgBarrelMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 8), mgBarrelMat);
+        mgBarrelMesh.rotation.x = Math.PI / 2;
+        mgBarrelMesh.position.set(0, 0, -0.9);
+        mgPivot.add(mgBarrelMesh);
+        const mgMuzzleLight = new THREE.PointLight(0xff00aa, 0, 15);
+        mgMuzzleLight.position.set(0, 0, -1.8);
+        mgPivot.add(mgMuzzleLight);
+
+        // --- Beleuchtung ---
+        // Frontlichter (Cyan)
+        const frontLightGeo = new THREE.BoxGeometry(0.4, 0.2, 0.1);
+        const leftLight = createGlowComponent(frontLightGeo, 0x00ffff, 0x00ffff);
+        leftLight.position.set(-1.4, 1.4, -3.1);
+        gepardGroup.add(leftLight);
+        const rightLight = createGlowComponent(frontLightGeo, 0x00ffff, 0x00ffff);
+        rightLight.position.set(1.4, 1.4, -3.1);
+        gepardGroup.add(rightLight);
+
+        // Rücklichter (Rot)
+        const backLightGeo = new THREE.BoxGeometry(0.4, 0.2, 0.1);
+        const leftBackLight = createGlowComponent(backLightGeo, 0xff0000, 0xff0000);
+        leftBackLight.position.set(-1.4, 1.4, 3.4);
+        gepardGroup.add(leftBackLight);
+        const rightBackLight = createGlowComponent(backLightGeo, 0xff0000, 0xff0000);
+        rightBackLight.position.set(1.4, 1.4, 3.4);
+        gepardGroup.add(rightBackLight);
+
+        function createFlashTex() {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+            g.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+            g.addColorStop(0.3, 'rgba(0, 240, 255, 1)');
+            g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 128, 128);
+            return new THREE.CanvasTexture(c);
+        }
+        const flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: createFlashTex(),
+            color: 0x00ffff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending
+        }));
+        flashSprite.scale.set(4, 4, 1);
+        flashSprite.position.set(0, 0, -3.5);
+        barrelPivot.add(flashSprite);
+
+        const playerAvatar = createGlowComponent(new THREE.BoxGeometry(0.6, 1.8, 0.6), 0xff00aa, 0x110022);
+        playerAvatar.position.y = 0.9;
+        playerAvatar.visible = false;
+        scene.add(playerAvatar);
+
+        // --- ZITADELLE PRIMUS - GALAKTISCHES HQ ---
+        const bunkerGroup = new THREE.Group();
+        bunkerGroup.position.set(500, 0, 500); // Weit draußen am Rand der Welt
+        scene.add(bunkerGroup);
+
+        const citColor = 0x00ffcc;
+        const bW = 300, bH = 80, bD = 250;
+
+        // Mega-Plattform
+        const megaPlatform = createGlowComponent(new THREE.BoxGeometry(bW + 200, 10, bD + 200), citColor, 0x000805);
+        megaPlatform.position.y = 5;
+        bunkerGroup.add(megaPlatform);
+
+        // Der "Dom der Ewigkeit" (Reaktorraum)
+        const reactorDome = createGlowComponent(new THREE.SphereGeometry(bW/2.5, 32, 16, 0, Math.PI*2, 0, Math.PI/2), 0x00ffff, 0x000508);
+        reactorDome.position.y = 10;
+        bunkerGroup.add(reactorDome);
+
+        // Energie-Säule (Kern)
+        const energyPillar = createGlowComponent(new THREE.CylinderGeometry(15, 25, bH + 100, 16), 0x00ffff, 0x001122);
+        energyPillar.position.y = (bH + 100) / 2;
+        bunkerGroup.add(energyPillar);
+
+        // Himmels-Strahler (Beams)
+        const beams = [];
+        [[-1,-1], [1,-1], [1,1], [-1,1]].forEach(([sx, sz]) => {
+            const beam = createGlowComponent(new THREE.CylinderGeometry(2, 5, 2000, 12), 0x00ffff);
+            beam.position.set(sx * (bW/2 + 50), 1000, sz * (bD/2 + 50));
+            bunkerGroup.add(beam);
+            beams.push(beam);
+
+            // Massiver Turm unter dem Beam
+            const baseTower = createGlowComponent(new THREE.BoxGeometry(40, bH + 20, 40), citColor, 0x000000);
+            baseTower.position.set(sx * (bW/2 + 50), (bH+20)/2 + 10, sz * (bD/2 + 50));
+            bunkerGroup.add(baseTower);
+        });
+
+        // Schwebende Holo-Daten-Ringe
+        const holoRings = [];
+        for(let i=0; i<3; i++) {
+            const hRing = createGlowComponent(new THREE.TorusGeometry(bW/1.8 + i*15, 0.5, 16, 100), 0xff00aa);
+            hRing.rotation.x = Math.PI/2;
+            hRing.position.y = bH + 40 + i*20;
+            bunkerGroup.add(hRing);
+            holoRings.push(hRing);
+        }
+
+        // Monumentaler Zitadellen-Eingang
+        const arch = createGlowComponent(new THREE.TorusGeometry(60, 5, 16, 32, Math.PI), citColor);
+        arch.position.set(0, 10, bD/2 + 80);
+        bunkerGroup.add(arch);
+
+        initPools();
+        try {
+            initSkyBattle();
+        } catch (e) {
+            console.error("Sky Battle Init Failed:", e);
+        }
+
+        const canvas = renderer.domElement;
+        canvas.addEventListener('click', () => {
+            if (!isPointerLocked) {
+                canvas.requestPointerLock();
+                if (!audioCtx) initContinuousAudio();
+            }
+        });
+        document.addEventListener('pointerlockchange', () => { isPointerLocked = (document.pointerLockElement === canvas); });
+
+        window.addEventListener('mousemove', (e) => {
+            if (isPointerLocked) {
+                if (isInsideTank) {
+                    if (activeWeapon === 1) {
+                        targetYaw -= e.movementX * CONFIG.mouseSensitivity;
+                        targetPitch -= e.movementY * CONFIG.mouseSensitivity;
+                        targetPitch = Math.max(THREE.MathUtils.degToRad(-10), Math.min(THREE.MathUtils.degToRad(60), targetPitch));
+                    } else {
+                        targetMgYaw -= e.movementX * CONFIG.mouseSensitivity;
+                        targetMgPitch -= e.movementY * CONFIG.mouseSensitivity;
+                        targetMgPitch = Math.max(THREE.MathUtils.degToRad(-15), Math.min(THREE.MathUtils.degToRad(70), targetMgPitch));
+                    }
+                } else {
+                    playerYaw -= e.movementX * CONFIG.mouseSensitivity;
+                }
+            }
+        });
+
+        function toggleFPSView() {
+            if (!isInsideTank) return;
+            isFPSMode = !isFPSMode;
+            document.getElementById('hud').style.display = isFPSMode ? 'block' : 'none';
+            document.getElementById('crosshair').style.display = isFPSMode ? 'none' : 'block';
+        }
+
+        function switchWeapon(index) {
+            if (!isInsideTank || activeWeapon === index) return;
+            activeWeapon = index;
+            document.getElementById('wep1').className = activeWeapon === 1 ? 'active-weapon' : '';
+            document.getElementById('wep2').className = activeWeapon === 2 ? 'active-weapon' : '';
+            playSwitchClick();
+        }
+
+        function toggleMountVehicle() {
+            if (isInsideTank) {
+                const offset = new THREE.Vector3(-3.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), gepardGroup.rotation.y);
+                playerPos.copy(gepardGroup.position).add(offset);
+                playerYaw = gepardGroup.rotation.y;
+                playerAvatar.position.copy(playerPos);
+                playerAvatar.visible = true;
+                isInsideTank = false;
+                document.getElementById('info').innerText = "AUSGESTIEGEN | WASD / Stick: Laufen | F / B: EINSTEIGEN";
+            } else {
+                if (playerPos.distanceTo(gepardGroup.position) < 6.0) {
+                    isInsideTank = true;
+                    playerAvatar.visible = false;
+                    document.getElementById('info').innerText = "KLICKEN ZUM AKTIVIEREN | WASD / Stick: Fahren | F / B: AUSSTEIGEN";
+                }
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (keys[k] !== undefined) keys[k] = true;
+            if (k === 'c') toggleFPSView();
+            if (k === '1') switchWeapon(1);
+            if (k === '2') switchWeapon(2);
+            if (k === 'f') toggleMountVehicle();
+        });
+
+        window.addEventListener('keyup', (e) => { 
+            const k = e.key.toLowerCase(); 
+            if (keys[k] !== undefined) keys[k] = false; 
+        });
+
+        window.addEventListener('mousedown', (e) => { if (isPointerLocked && e.button === 0) isMouseDown = true; });
+        window.addEventListener('mouseup', (e) => { if (e.button === 0) isMouseDown = false; });
+
+        function applyDeadzone(val) {
+            return Math.abs(val) < CONFIG.deadzone ? 0 : (val - Math.sign(val) * CONFIG.deadzone) / (1 - CONFIG.deadzone);
+        }
+
+        function handleGamepad() {
+            const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+            let gp = null;
+            for (let i = 0; i < gamepads.length; i++) {
+                if (gamepads[i]) { gp = gamepads[i]; break; }
+            }
+
+            const statusEl = document.getElementById('controller-status');
+            if (!gp) {
+                statusEl.textContent = "🎮 CONTROLLER: NICHT VERBUNDEN";
+                statusEl.style.color = "#888888";
+                isGamepadShooting = false;
+                return;
+            }
+
+            statusEl.textContent = `🎮 CONTROLLER: ${gp.id.substring(0, 18)}... OK`;
+            statusEl.style.color = "#30d060";
+            if (!audioCtx) initContinuousAudio();
+
+            const lx = applyDeadzone(gp.axes[0] || 0);
+            const ly = applyDeadzone(gp.axes[1] || 0);
+            const rx = applyDeadzone(gp.axes[2] || 0);
+            const ry = applyDeadzone(gp.axes[3] || 0);
+
+            if (isInsideTank) {
+                if (activeWeapon === 1) {
+                    targetYaw -= rx * CONFIG.controllerSensitivity;
+                    targetPitch -= ry * CONFIG.controllerSensitivity;
+                    targetPitch = Math.max(THREE.MathUtils.degToRad(-10), Math.min(THREE.MathUtils.degToRad(60), targetPitch));
+                } else {
+                    targetMgYaw -= rx * CONFIG.controllerSensitivity;
+                    targetMgPitch -= ry * CONFIG.controllerSensitivity;
+                    targetMgPitch = Math.max(THREE.MathUtils.degToRad(-15), Math.min(THREE.MathUtils.degToRad(70), targetMgPitch));
+                }
+            } else {
+                playerYaw -= rx * CONFIG.controllerSensitivity;
+            }
+
+            if (isInsideTank) {
+                if (ly < -0.1) speed = Math.min(speed + CONFIG.acceleration * Math.abs(ly), CONFIG.maxSpeed);
+                if (ly > 0.1) speed = Math.max(speed - CONFIG.acceleration * Math.abs(ly), -CONFIG.maxSpeed * 0.6);
+                if (lx < -0.1) { gepardGroup.rotation.y += CONFIG.turnSpeed * Math.abs(lx); turnVelocity = CONFIG.turnSpeed; }
+                if (lx > 0.1) { gepardGroup.rotation.y -= CONFIG.turnSpeed * Math.abs(lx); turnVelocity = -CONFIG.turnSpeed; }
+            } else {
+                const walkSpeed = 0.15;
+                const moveDir = new THREE.Vector3(lx, 0, ly);
+                if (moveDir.length() > 0.1) {
+                    moveDir.normalize();
+                    moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerYaw);
+                    playerPos.addScaledVector(moveDir, walkSpeed);
+                    playerAvatar.position.copy(playerPos);
+                }
+            }
+
+            const isButtonPressed = (b) => (typeof b === 'object' ? b.pressed : b > 0.5);
+            const isButtonJustPressed = (idx) => {
+                const pressed = isButtonPressed(gp.buttons[idx]);
+                const last = !!prevGamepadButtons[idx];
+                prevGamepadButtons[idx] = pressed;
+                return pressed && !last;
+            };
+
+            const rtPressed = (gp.buttons[7] && (typeof gp.buttons[7] === 'object' ? gp.buttons[7].value > 0.15 : gp.buttons[7] > 0.15));
+            isGamepadShooting = rtPressed || isButtonPressed(gp.buttons[0]);
+
+            if (isButtonJustPressed(3)) switchWeapon(activeWeapon === 1 ? 2 : 1);
+            if (isButtonJustPressed(2)) toggleFPSView();
+            if (isButtonJustPressed(1) || isButtonJustPressed(8)) toggleMountVehicle();
+        }
+
+        function shoot() {
+            if (!isInsideTank) return;
+            const now = performance.now();
+
+            lockQuality = Math.max(0.2, lockQuality - (activeWeapon === 1 ? 0.08 : 0.015));
+
+            if (activeWeapon === 1) {
+                if (now - lastShootTime < 220) return;
+                lastShootTime = now;
+
+                const pitchKick = 2.8 + Math.random() * 1.0;
+                const yawKick = (Math.random() - 0.5) * 0.9;
+                recoilPitch += pitchKick;
+                recoilYaw += yawKick;
+                crosshairOffsetY += pitchKick * 0.6;
+                crosshairOffsetX += yawKick * 0.6;
+                shakeIntensity = 0.45;
+
+                flashSprite.material.opacity = 1.0;
+                playShotSound('flak');
+
+                const bulletSpeed = 7.0;
+                const gunPositions = [new THREE.Vector3(-1.4, 0.1, -4.5), new THREE.Vector3(1.4, 0.1, -4.5)];
+                const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(barrelPivot.getWorldQuaternion(new THREE.Quaternion()));
+                gunPositions.forEach(pos => {
+                    const worldPos = pos.applyMatrix4(barrelPivot.matrixWorld);
+                    const bulletMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.5, 8),
+                        new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+                    bulletMesh.position.copy(worldPos);
+                    bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                    scene.add(bulletMesh);
+                    bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(bulletSpeed), life: 100 });
+                });
+
+            } else {
+                if (now - lastShootTime < 46) return;
+                lastShootTime = now;
+                shotCount++;
+
+                const pitchKick = 0.3 + Math.random() * 0.25;
+                const yawKick = (Math.random() - 0.5) * 0.25;
+                recoilPitch += pitchKick * 0.6;
+                recoilYaw += yawKick * 0.6;
+                crosshairOffsetY += pitchKick * 0.4;
+                crosshairOffsetX += yawKick * 0.4;
+                shakeIntensity = 0.1;
+
+                mgHeat = Math.min(1.0, mgHeat + 0.04);
+                playShotSound('mg');
+
+                mgMuzzleLight.intensity = 8.0;
+                mgPivot.position.z = (Math.random() - 0.5) * 0.06;
+                mgPivot.position.y = (Math.random() - 0.5) * 0.04;
+
+                const spreadX = (Math.random() - 0.5) * 0.04;
+                const spreadY = (Math.random() - 0.5) * 0.04;
+                const dir = new THREE.Vector3(spreadX, spreadY, -1).applyQuaternion(mgPivot.getWorldQuaternion(new THREE.Quaternion())).normalize();
+                const worldPos = new THREE.Vector3(0, 0, -1.8).applyMatrix4(mgPivot.matrixWorld);
+
+                const isTracer = (shotCount % 4 === 0);
+                const bulletColor = isTracer ? 0xff00aa : 0x884466;
+                const bulletScale = isTracer ? 1.5 : 1.0;
+                const bulletMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.03 * bulletScale, 0.03 * bulletScale, 1.4 * bulletScale, 6),
+                    new THREE.MeshBasicMaterial({ color: bulletColor })
+                );
+                bulletMesh.position.copy(worldPos);
+                bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                scene.add(bulletMesh);
+                bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(10.0), life: 75 });
+
+                const shell = getShell();
+                shell.mesh.position.copy(worldPos);
+                shell.vel.set((Math.random() - 0.5) * 0.3, 0.6 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3);
+                shell.rotVel.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20);
+                shell.life = 60;
+            }
+        }
+
+        function createHitSparks(pos) {
+            document.getElementById('hitmarker').style.opacity = '1';
+            setTimeout(() => { document.getElementById('hitmarker').style.opacity = '0'; }, 50);
+            playHitRumble();
+
+            for (let i = 0; i < 12; i++) {
+                const sp = getSpark();
+                sp.mesh.position.copy(pos);
+                sp.mesh.material.color.setHex(Math.random() > 0.5 ? 0xff00aa : 0x00ffff);
+                sp.vel.set((Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5);
+                sp.life = 20;
+                sp.mesh.scale.set(1, 1, 1);
+            }
+        }
+
+        const baseCamOffset = new THREE.Vector3(0, 4.5, 12);
+        let currentTiltX = 0, currentTiltZ = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (typeof updateSkyBattle === 'function') {
+                try {
+                    updateSkyBattle();
+                } catch (e) {
+                    console.error("Sky Battle Update Error:", e);
+                }
+            }
+
+            // Zitadellen-Animation
+            if (typeof energyPillar !== 'undefined') {
+                const t = Date.now() * 0.001;
+                energyPillar.rotation.y = t * 0.2;
+                if (typeof holoRings !== 'undefined') {
+                    holoRings.forEach((r, i) => {
+                        r.rotation.z = t * (0.1 + i * 0.05);
+                        r.position.y += Math.sin(t + i) * 0.05;
+                    });
+                }
+                energyPillar.scale.x = energyPillar.scale.z = 1 + Math.sin(t * 2) * 0.05;
+            }
+
+            // Radar-Animation
+            if (typeof radarDishGroup !== 'undefined') {
+                radarDishGroup.rotation.y += 0.05;
+            }
+
+            handleGamepad();
+
+            if ((isMouseDown && isPointerLocked) || isGamepadShooting) shoot();
+
+            planetGroup.rotation.y += 0.001;
+            if (ufoPrototype) {
+                const t = Date.now() * 0.001;
+
+                // Physikalisch unmöglicher Flug: Sanfte aber extrem schnelle Sprints ohne Trägheit
+                const snapX = Math.sign(Math.sin(t * 0.8)) * Math.pow(Math.abs(Math.sin(t * 0.8)), 0.2) * 450;
+                const snapZ = Math.sign(Math.cos(t * 0.5)) * Math.pow(Math.abs(Math.cos(t * 0.5)), 0.2) * 350 - 500;
+                const targetY = 180 + Math.sin(t * 0.4) * 80;
+
+                ufoPrototype.position.x = THREE.MathUtils.lerp(ufoPrototype.position.x, snapX, 0.1);
+                ufoPrototype.position.z = THREE.MathUtils.lerp(ufoPrototype.position.z, snapZ, 0.1);
+                ufoPrototype.position.y = THREE.MathUtils.lerp(ufoPrototype.position.y, targetY, 0.05);
+
+                // Dezentes Zappeln (25% der ursprünglichen Stärke)
+                ufoPrototype.position.x += (Math.random() - 0.5) * 2.5;
+                ufoPrototype.position.y += (Math.random() - 0.5) * 2.5;
+                ufoPrototype.position.z += (Math.random() - 0.5) * 2.5;
+
+                ufoPrototype.rotation.y += 0.2;
+                ufoPrototype.rotation.x = THREE.MathUtils.lerp(ufoPrototype.rotation.x, (ufoPrototype.position.z - snapZ) * 0.002, 0.1);
+                ufoPrototype.rotation.z = THREE.MathUtils.lerp(ufoPrototype.rotation.z, (ufoPrototype.position.x - snapX) * -0.002, 0.1);
+
+                // Seltene, kleinere Quantensprünge
+                if (Math.random() > 0.996) {
+                    ufoPrototype.position.x += (Math.random() - 0.5) * 40;
+                    ufoPrototype.position.z += (Math.random() - 0.5) * 40;
+                }
+
+                ufoPrototype.scale.set(1, 1, 1);
+
+                // Tentakel-Animation (Smoother, Organic & Pulsing)
+                if (ufoData.tentacles) {
+                    const distToPlayer = ufoPrototype.position.distanceTo(isInsideTank ? gepardGroup.position : playerPos);
+                    const reachIntensity = Math.max(0, 1.0 - (distToPlayer / 150)); // Tentakel reagieren auf Spielernähe
+
+                    ufoData.tentacles.forEach((tent, tIdx) => {
+                        const waveSpeed = 1.1 + reachIntensity * 1.0;
+                        const tPulse = Math.sin(t * 2 + tIdx) * 0.5 + 0.5;
+
+                        // Material-Pulsieren
+                        tent.mat.emissiveIntensity = 0.5 + tPulse * 1.5;
+                        tent.tipMat.emissiveIntensity = 2.0 + tPulse * 5.0;
+
+                        tent.segments.forEach((pivot, sIdx) => {
+                            const wavePhase = t * waveSpeed - sIdx * 0.25 + tIdx * (Math.PI * 2 / 8);
+                            const amp = (0.1 + sIdx * 0.02) * (1.0 + reachIntensity * 0.4);
+
+                            // Grundbewegung
+                            pivot.rotation.x = Math.sin(wavePhase) * amp;
+                            pivot.rotation.z = Math.cos(wavePhase * 0.7) * amp;
+
+                            // "Reaching" Effekt: Tentakel biegen sich leicht zum Spieler wenn nah
+                            if (reachIntensity > 0.1) {
+                                pivot.rotation.x += reachIntensity * 0.04;
+                            }
+                        });
+                    });
+                }
+
+                // Leichtes Flackern
+                ufoPrototype.children.forEach(child => {
+                    if (child.material && child !== ufoData.ringMat) {
+                        child.material.emissiveIntensity = 2.0 + (Math.random() - 0.5) * 1.0;
+                    }
+                });
+
+                // Abklingeffekt für Launch-Flash
+                ufoData.ringMat.color.lerp(new THREE.Color(0xff00aa), 0.1);
+                ufoData.launchLight.intensity *= 0.85;
+            }
+
+            mgMuzzleLight.intensity *= 0.6;
+            mgHeat = Math.max(0, mgHeat - 0.008);
+            mgBarrelMat.color.setHSL(0.95 - mgHeat * 0.1, 1.0, 0.5 + mgHeat * 0.4);
+            mgPivot.position.lerp(new THREE.Vector3(0, 0, 0), 0.2);
+
+            if (isInsideTank) {
+                const prevSpeed = speed;
+                if (keys.w) speed = Math.min(speed + CONFIG.acceleration, CONFIG.maxSpeed);
+                if (keys.s) speed = Math.max(speed - CONFIG.acceleration, -CONFIG.maxSpeed * 0.6);
+                speed *= CONFIG.friction;
+
+                const accelerationDelta = speed - prevSpeed;
+                turnVelocity = 0;
+                if (keys.a) { gepardGroup.rotation.y += CONFIG.turnSpeed; turnVelocity = CONFIG.turnSpeed; }
+                if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
+                gepardGroup.translateZ(-speed);
+
+                // Ketten-Animation (Differenziallenkung)
+                trackOffsetL -= (speed + turnVelocity * 2.0) * 0.12;
+                trackOffsetR -= (speed - turnVelocity * 2.0) * 0.12;
+
+                const trackLen = 6.4;
+                const trackHeight = 0.82;
+
+                trackSegments.forEach(seg => {
+                    const offset = (seg.side === 'left') ? trackOffsetL : trackOffsetR;
+                    const progress = ((seg.index / seg.total) + offset) % 1.0;
+                    const p = (progress < 0) ? 1.0 + progress : progress;
+
+                    let y = 0, z = 0, rotX = 0;
+                    const halfLen = trackLen * 0.46;
+                    const radius = trackHeight * 0.5;
+
+                    if (p < 0.4) { // Oben
+                        const localP = p / 0.4;
+                        z = -halfLen + localP * (halfLen * 2);
+                        y = radius;
+                        rotX = 0;
+                    } else if (p < 0.5) { // Kurve hinten
+                        const localP = (p - 0.4) / 0.1;
+                        const angle = localP * Math.PI;
+                        z = halfLen + Math.sin(angle) * radius;
+                        y = Math.cos(angle) * radius;
+                        rotX = angle;
+                    } else if (p < 0.9) { // Unten
+                        const localP = (p - 0.5) / 0.4;
+                        z = halfLen - localP * (halfLen * 2);
+                        y = -radius;
+                        rotX = Math.PI;
+                    } else { // Kurve vorne
+                        const localP = (p - 0.9) / 0.1;
+                        const angle = Math.PI + localP * Math.PI;
+                        z = -halfLen + Math.sin(angle) * radius;
+                        y = Math.cos(angle) * radius;
+                        rotX = angle;
+                    }
+
+                    seg.mesh.position.set(0, y, z);
+                    seg.mesh.rotation.x = rotX;
+                });
+
+                // Radar & Laufräder Animation
+                const t = Date.now() * 0.001;
+                gepardGroup.traverse(obj => {
+                    if (obj.userData && obj.userData.isWheel) {
+                        const wheelSpeed = (obj.userData.side === 'left') ? (speed + turnVelocity * 2.0) : (speed - turnVelocity * 2.0);
+                        obj.rotation.x += wheelSpeed * 2;
+                    }
+                });
+
+                // Antennen-Wackeln
+                if (window.antennaWire) {
+                    window.antennaWire.rotation.x = Math.sin(t * 10) * 0.05 * Math.abs(speed) + (speed * 0.2);
+                    window.antennaWire.rotation.z = Math.cos(t * 12) * 0.03;
+                }
+
+                const targetTiltX = -accelerationDelta * 1.5 + Math.sin(Date.now() * 0.015) * 0.02 * Math.abs(speed);
+                const targetTiltZ = -turnVelocity * 0.8;
+                currentTiltX = THREE.MathUtils.lerp(currentTiltX, targetTiltX, 0.15);
+                currentTiltZ = THREE.MathUtils.lerp(currentTiltZ, targetTiltZ, 0.15);
+                gepardGroup.rotation.x = currentTiltX;
+                gepardGroup.rotation.z = currentTiltZ;
+            }
+
+            if (!isMouseDown && !isGamepadShooting) {
+                lockQuality = Math.min(1.0, lockQuality + CONFIG.lockQualityRise * 0.016);
+            }
+
+            if (activeWeapon === 1) {
+                recoilPitch *= CONFIG.recoilReturnFlak;
+                recoilYaw *= CONFIG.recoilReturnFlak;
+                crosshairOffsetY *= CONFIG.recoilReturnFlak;
+                crosshairOffsetX *= CONFIG.recoilReturnFlak;
+            } else {
+                recoilPitch *= CONFIG.recoilReturnMg;
+                recoilYaw *= CONFIG.recoilReturnMg;
+                crosshairOffsetY *= CONFIG.recoilReturnMg;
+                crosshairOffsetX *= CONFIG.recoilReturnMg;
+            }
+
+            // Update beider Waffensysteme (Lerp + Recoil-Anwendung)
+            currentYaw = THREE.MathUtils.lerp(currentYaw, targetYaw, CONFIG.turretInertia);
+            currentPitch = THREE.MathUtils.lerp(currentPitch, targetPitch, CONFIG.turretInertia);
+            tankTurret.rotation.y = currentYaw + (activeWeapon === 1 ? recoilYaw * 0.015 : 0);
+            barrelPivot.rotation.x = currentPitch + (activeWeapon === 1 ? recoilPitch * 0.015 : 0);
+
+            currentMgYaw = THREE.MathUtils.lerp(currentMgYaw, targetMgYaw, CONFIG.mgInertia);
+            currentMgPitch = THREE.MathUtils.lerp(currentMgPitch, targetMgPitch, CONFIG.mgInertia);
+            mgBaseGroup.rotation.y = currentMgYaw + (activeWeapon === 2 ? recoilYaw * 0.01 : 0);
+            mgPivot.rotation.x = currentMgPitch + (activeWeapon === 2 ? recoilPitch * 0.01 : 0);
+
+            // --- HUD UPDATES ---
+            // 1. Kompass (Rotation der Wanne)
+            const heading = (gepardGroup.rotation.y * 180 / Math.PI) % 360;
+            // Verschiebung des Kompass-Streifens (360 Grad Mapping)
+            const compassOffset = (heading * 2.22) % 1000;
+            document.getElementById('compass-strip').style.transform = `translateX(${compassOffset}px)`;
+
+            // 2. Tank-Orientierung (Wanne vs Turm)
+            const turretRelAngle = (activeWeapon === 1 ? currentYaw : currentMgYaw) * 180 / Math.PI;
+            document.getElementById('turret-icon').setAttribute('transform', `rotate(${-turretRelAngle}, 50, 50)`);
+
+            // 3. MG-Hitze & Geschwindigkeit
+            const heatBar = document.getElementById('heat-bar');
+            const heatWrap = document.getElementById('heat-gauge-wrap');
+            if (activeWeapon === 2) {
+                heatWrap.style.display = 'block';
+                heatBar.style.width = (mgHeat * 100) + '%';
+                if (mgHeat > 0.8) heatBar.style.background = '#ff0000';
+                else heatBar.style.background = '#ff3300';
+            } else {
+                heatWrap.style.display = 'none';
+            }
+
+            const speedKmh = Math.abs(speed * 120).toFixed(1);
+            document.getElementById('speedometer').innerText = `${speedKmh} KM/H`;
+
+            // 4. Distanz zum Ziel & Radar
+            const radarContainer = document.getElementById('radar-container');
+            const oldBlips = radarContainer.querySelectorAll('.sky-blip');
+            oldBlips.forEach(b => b.remove());
+
+            if (typeof ufoPrototype !== 'undefined' && ufoPrototype) {
+                const dist = gepardGroup.position.distanceTo(ufoPrototype.position);
+                document.getElementById('target-dist').innerText = `RNG: ${dist.toFixed(1)}m`;
+
+                // Radar Logik für Haupt-UFO
+                const radarBlip = document.getElementById('radar-blip');
+                const relPos = ufoPrototype.position.clone().sub(gepardGroup.position);
+                const angle = -gepardGroup.rotation.y;
+                const rx = relPos.x * Math.cos(angle) - relPos.z * Math.sin(angle);
+                const rz = relPos.x * Math.sin(angle) + relPos.z * Math.cos(angle);
+
+                const radarRange = 1000;
+                if (relPos.length() < radarRange) {
+                    const bx = 60 + (rx / radarRange) * 55;
+                    const bz = 60 + (rz / radarRange) * 55;
+                    radarBlip.style.display = 'block';
+                    radarBlip.style.left = `${bx}px`;
+                    radarBlip.style.top = `${bz}px`;
+                } else {
+                    radarBlip.style.display = 'none';
+                }
+            }
+
+            // Sky Battle Blips auf Radar
+            if (typeof skyShips !== 'undefined' && skyShips) {
+                skyShips.forEach((ship, index) => {
+                    if (index % 4 !== 0) return; // Nur jedes 4. Schiff für Performance
+                    if (!ship || !ship.position) return;
+                    const sDist = gepardGroup.position.distanceTo(ship.position);
+                    if (sDist < 1200) {
+                        const sRel = ship.position.clone().sub(gepardGroup.position);
+                        const sAngle = -gepardGroup.rotation.y;
+                        const srx = sRel.x * Math.cos(sAngle) - sRel.z * Math.sin(sAngle);
+                        const srz = sRel.x * Math.sin(sAngle) + sRel.z * Math.cos(sAngle);
+
+                        const blip = document.createElement('div');
+                        blip.className = 'sky-blip';
+                        blip.style.position = 'absolute';
+                        blip.style.width = '2px';
+                        blip.style.height = '2px';
+                        blip.style.background = ship.type === 'ufo' ? '#ff00aa' : '#00f0ff';
+                        blip.style.left = (60 + (srx / 1200) * 55) + 'px';
+                        blip.style.top = (60 + (srz / 1200) * 55) + 'px';
+                        blip.style.opacity = '0.6';
+                        radarContainer.appendChild(blip);
+                    }
+                });
+            }
+
+            // --- SYSTEM STATUS UPDATE ---
+            const armorStat = document.getElementById('stat-armor');
+            const armorBar = document.getElementById('bar-armor');
+            const systemStatus = document.getElementById('system-status');
+
+            if (shakeIntensity > 0.5) {
+                systemStatus.classList.add('glitch-text');
+                armorStat.innerText = Math.floor(Math.random() * 100) + "% ERR";
+                armorBar.style.width = Math.random() * 100 + "%";
+                armorBar.style.backgroundColor = "#ff00aa";
+            } else {
+                systemStatus.classList.remove('glitch-text');
+                armorStat.innerText = "100%";
+                armorBar.style.width = "100%";
+                armorBar.style.backgroundColor = "#00f0ff";
+            }
+
+            // --- HUD GLITCH & SHAKE ---
+            const uiWep = document.getElementById('weapon-ui');
+            const uiRad = document.getElementById('radar-container');
+            const uiComp = document.getElementById('compass-container');
+            const uiSys = document.getElementById('system-status');
+
+            if (shakeIntensity > 1.5) {
+                const gx = (Math.random() - 0.5) * shakeIntensity * 4;
+                const gy = (Math.random() - 0.5) * shakeIntensity * 4;
+                if(uiWep) uiWep.style.transform = `translate(${gx}px, ${gy}px)`;
+                if(uiRad) uiRad.style.transform = `translate(${-gx}px, ${gy}px)`;
+                if(uiComp) uiComp.style.transform = `translateX(-50%) translate(${gx}px, 0)`;
+                if(uiSys) uiSys.style.transform = `translate(${gx}px, ${-gy}px)`;
+                if (Math.random() > 0.9) {
+                    const glitch = document.getElementById('glitch-overlay');
+                    if(glitch) glitch.style.opacity = 0.2;
+                    setTimeout(() => { if(glitch) glitch.style.opacity = 0; }, 50);
+                }
+            } else {
+                if(uiWep) uiWep.style.transform = '';
+                if(uiRad) uiRad.style.transform = '';
+                if(uiComp) uiComp.style.transform = 'translateX(-50%)';
+                if(uiSys) uiSys.style.transform = '';
+            }
+
+            // --- PRÄZISE FADENKREUZ-PROJEKTION ---
+            const gunPivot = (activeWeapon === 1) ? barrelPivot : mgPivot;
+            const muzzleOffset = (activeWeapon === 1) ? new THREE.Vector3(0, 0.1, -4.5) : new THREE.Vector3(0, 0, -1.8);
+            const aimPoint = muzzleOffset.clone().applyMatrix4(gunPivot.matrixWorld);
+            const aimDir = new THREE.Vector3(0, 0, -50).applyQuaternion(gunPivot.getWorldQuaternion(new THREE.Quaternion()));
+            aimPoint.add(aimDir);
+
+            const screenVec = aimPoint.project(camera);
+            const crossX = (screenVec.x * 0.5 + 0.5) * window.innerWidth;
+            const crossY = (-(screenVec.y * 0.5) + 0.5) * window.innerHeight;
+
+            const hudEl = document.getElementById('hud');
+            const crosshairEl = document.getElementById('crosshair');
+            const hitmarkerEl = document.getElementById('hitmarker');
+
+            // Fadenkreuze umschalten & positionieren
+            hudEl.style.display = isFPSMode ? 'block' : 'none';
+            crosshairEl.style.display = isFPSMode ? 'none' : 'block';
+
+            const activeUI = isFPSMode ? hudEl : crosshairEl;
+            activeUI.style.left = `${crossX}px`;
+            activeUI.style.top = `${crossY}px`;
+            activeUI.style.transform = `translate(-50%, -50%)`;
+
+            // Hitmarker an die gleiche Position binden
+            hitmarkerEl.style.left = `${crossX}px`;
+            hitmarkerEl.style.top = `${crossY}px`;
+
+            const lockBar = document.getElementById('lock-bar');
+            lockBar.style.width = `${lockQuality * 100}%`;
+            if (lockQuality < 0.4) {
+                lockBar.style.background = 'linear-gradient(90deg, #f06050, #f0b060)';
+            } else if (lockQuality < 0.7) {
+                lockBar.style.background = 'linear-gradient(90deg, #f0b060, #b0d060)';
+            } else {
+                lockBar.style.background = 'linear-gradient(90deg, #b0d060, #30d060)';
+            }
+
+            const recoilDeg = (Math.abs(recoilPitch) + Math.abs(recoilYaw)) * 0.3;
+            document.getElementById('recoil-indicator').textContent = `RECOIL ${recoilDeg.toFixed(1)}°`;
+
+            if (isInsideTank) {
+                if (isFPSMode) {
+                    const targetPivot = activeWeapon === 1 ? barrelPivot : mgPivot;
+                    const fpsPos = new THREE.Vector3(0, 0.35, 0.2).applyMatrix4(targetPivot.matrixWorld);
+                    camera.position.copy(fpsPos);
+
+                    // Kamerashake in FPS-Ansicht
+                    if (shakeIntensity > 0.01) {
+                        camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.05;
+                        camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.05;
+                    }
+                    camera.quaternion.copy(targetPivot.getWorldQuaternion(new THREE.Quaternion()));
+                } else {
+                    const activeYaw = activeWeapon === 1 ? currentYaw : currentMgYaw;
+                    const activePitch = activeWeapon === 1 ? currentPitch : currentMgPitch;
+
+                    // Kamera folgt Turm-Yaw zu 100% (geglättet)
+                    const camRotationMatrix = new THREE.Matrix4().makeRotationY(gepardGroup.rotation.y + activeYaw);
+                    const targetCamPos = baseCamOffset.clone().applyMatrix4(camRotationMatrix).add(gepardGroup.position);
+                    camera.position.lerp(targetCamPos, 0.15);
+
+                    // Kamerashake
+                    if (shakeIntensity > 0.01) {
+                        camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.2;
+                        camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.2;
+                    }
+
+                    // Kamera blickt auf den beabsichtigten Zielpunkt (ohne Recoil-Zucken)
+                    // Dies ermöglicht, dass das projizierte Fadenkreuz auf dem Bildschirm "hüpfen" kann
+                    const lookTarget = new THREE.Vector3(0, 0.5, -50);
+                    lookTarget.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(activePitch, gepardGroup.rotation.y + activeYaw, 0, 'YXZ')));
+                    lookTarget.add(gepardGroup.position);
+                    camera.lookAt(lookTarget);
+                }
+            } else {
+                const walkSpeed = 0.15;
+                const moveDir = new THREE.Vector3();
+                if (keys.w) moveDir.z -= 1;
+                if (keys.s) moveDir.z += 1;
+                if (keys.a) moveDir.x -= 1;
+                if (keys.d) moveDir.x += 1;
+                if (moveDir.length() > 0) {
+                    moveDir.normalize();
+                    moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerYaw);
+                    playerPos.addScaledVector(moveDir, walkSpeed);
+                    playerAvatar.position.copy(playerPos);
+                }
+                playerAvatar.rotation.y = playerYaw;
+
+                camera.position.copy(playerPos).add(new THREE.Vector3(0, 1.6, 0));
+                const lookTarget = camera.position.clone().add(new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw)));
+                camera.lookAt(lookTarget);
+            }
+
+            if (shakeIntensity > 0.01) {
+                camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.2;
+                camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.2;
+                shakeIntensity *= 0.85;
+            }
+
+            if (audioCtx) {
+                const now0 = audioCtx.currentTime;
+                const listener = audioCtx.listener;
+                const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+                if (listener.positionX) {
+                    listener.positionX.setTargetAtTime(camera.position.x, now0, 0.05);
+                    listener.positionY.setTargetAtTime(camera.position.y, now0, 0.05);
+                    listener.positionZ.setTargetAtTime(camera.position.z, now0, 0.05);
+                    listener.forwardX.setTargetAtTime(fwd.x, now0, 0.05);
+                    listener.forwardY.setTargetAtTime(fwd.y, now0, 0.05);
+                    listener.forwardZ.setTargetAtTime(fwd.z, now0, 0.05);
+                    listener.upX.setTargetAtTime(up.x, now0, 0.05);
+                    listener.upY.setTargetAtTime(up.y, now0, 0.05);
+                    listener.upZ.setTargetAtTime(up.z, now0, 0.05);
+                } else {
+                    listener.setPosition(camera.position.x, camera.position.y, camera.position.z);
+                    listener.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+                }
+            }
+
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                if (enginePanner) {
+                    enginePanner.positionX.setTargetAtTime(gepardGroup.position.x, now, 0.1);
+                    enginePanner.positionY.setTargetAtTime(gepardGroup.position.y, now, 0.1);
+                    enginePanner.positionZ.setTargetAtTime(gepardGroup.position.z, now, 0.1);
+                }
+                if (trackPanner) {
+                    trackPanner.positionX.setTargetAtTime(gepardGroup.position.x, now, 0.1);
+                    trackPanner.positionY.setTargetAtTime(gepardGroup.position.y, now, 0.1);
+                    trackPanner.positionZ.setTargetAtTime(gepardGroup.position.z, now, 0.1);
+                }
+                if (turretPanner) {
+                    const turretWorldPos = new THREE.Vector3().setFromMatrixPosition(tankTurret.matrixWorld);
+                    turretPanner.positionX.setTargetAtTime(turretWorldPos.x, now, 0.1);
+                    turretPanner.positionY.setTargetAtTime(turretWorldPos.y, now, 0.1);
+                    turretPanner.positionZ.setTargetAtTime(turretWorldPos.z, now, 0.1);
+                }
+            }
+
+            if (audioCtx && isInsideTank) {
+                const now = audioCtx.currentTime;
+                const turretDelta = Math.abs(currentYaw - targetYaw) + Math.abs(currentPitch - targetPitch);
+                const targetServoGain = turretDelta > 0.0005 ? Math.min(0.25, turretDelta * 6.0) : 0;
+                if (turretServoGain) turretServoGain.gain.setTargetAtTime(targetServoGain, now, 0.05);
+                if (turretServoOsc) turretServoOsc.frequency.setTargetAtTime(80 + turretDelta * 400, now, 0.05);
+                const tankSpeedDelta = Math.abs(speed);
+                if (trackRattleGain) {
+                    const targetTrackGain = tankSpeedDelta > 0.005 ? Math.min(0.3, tankSpeedDelta * 0.8) : 0;
+                    trackRattleGain.gain.setTargetAtTime(targetTrackGain, now, 0.1);
+                }
+                if (engineBassOsc) engineBassOsc.frequency.setTargetAtTime(42 + tankSpeedDelta * 60, now, 0.1);
+                if (engineBassGain) engineBassGain.gain.setTargetAtTime(0.1 + tankSpeedDelta * 0.15, now, 0.1);
+                if (engineBassOsc2) engineBassOsc2.frequency.setTargetAtTime(42 + tankSpeedDelta * 60, now, 0.1);
+                if (engineBassGain2) engineBassGain2.gain.setTargetAtTime(0.04 + tankSpeedDelta * 0.08, now, 0.1);
+                
+                if (tankSpeedDelta > 0.01) {
+                    trackClackTimer -= 1;
+                    if (trackClackTimer <= 0) {
+                        playTrackClack(Math.min(1, tankSpeedDelta / CONFIG.maxSpeed + 0.2));
+                        trackClackTimer = Math.max(3, 16 - tankSpeedDelta * 40);
+                    }
+                } else {
+                    trackClackTimer = 0;
+                }
+            }
+
+            if (enemyOrb) {
+                orbTime += 0.05;
+                const targetPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : playerPos.clone().add(new THREE.Vector3(0, 1, 0));
+                const distToOrb = enemyOrb.position.distanceTo(targetPos);
+                if (enemyPanner) {
+                    enemyPanner.positionX.setTargetAtTime(enemyOrb.position.x, audioCtx.currentTime, 0.1);
+                    enemyPanner.positionY.setTargetAtTime(enemyOrb.position.y, audioCtx.currentTime, 0.1);
+                    enemyPanner.positionZ.setTargetAtTime(enemyOrb.position.z, audioCtx.currentTime, 0.1);
+                }
+
+                const dirToTarget = new THREE.Vector3().subVectors(targetPos, enemyOrb.position).normalize();
+                const evasion = new THREE.Vector3(-dirToTarget.z, 0, dirToTarget.x).normalize().multiplyScalar(Math.sin(orbTime * 3) * 0.8);
+                enemyOrb.position.add(dirToTarget.multiplyScalar(orbSpeed)).add(evasion);
+                enemyOrb.rotation.y += 0.03;
+
+                if (audioCtx && enemyAudioOsc) {
+                    if (!prevOrbPos) prevOrbPos = enemyOrb.position.clone();
+                    const orbVel = new THREE.Vector3().subVectors(enemyOrb.position, prevOrbPos);
+                    const toListener = new THREE.Vector3().subVectors(targetPos, enemyOrb.position).normalize();
+                    const radialSpeed = orbVel.dot(toListener) * 60;
+                    const c = 25;
+                    const clampedRadial = THREE.MathUtils.clamp(radialSpeed, -c * 0.85, c * 0.85);
+                    const dopplerFactor = THREE.MathUtils.clamp(c / (c - clampedRadial), 0.6, 1.8);
+                    enemyAudioOsc.frequency.setTargetAtTime(70 * dopplerFactor, audioCtx.currentTime, 0.06);
+                    prevOrbPos.copy(enemyOrb.position);
+                }
+
+                if (distToOrb < 4.5) {
+                    triggerPlayerTakeHit();
+                    respawnOrb();
+                }
+
+                for (let i = bullets.length - 1; i >= 0; i--) {
+                    const b = bullets[i];
+                    if (b.mesh.position.distanceTo(enemyOrb.position) < 4.0) {
+                        createHitSparks(b.mesh.position);
+                        const recoil = b.velocity.clone().normalize().multiplyScalar(2.2);
+                        spawnMiniOrbs(enemyOrb.position, recoil);
+                        scene.remove(b.mesh);
+                        bullets.splice(i, 1);
+                        respawnOrb();
+                        lockQuality = Math.min(1.0, lockQuality + 0.1);
+                        break;
+                    }
+                }
+            }
+
+            // Mini-Orbs Update
+            for (let i = miniOrbs.length - 1; i >= 0; i--) {
+                const mo = miniOrbs[i];
+                const targetPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : playerPos.clone().add(new THREE.Vector3(0, 1, 0));
+                const toTarget = new THREE.Vector3().subVectors(targetPos, mo.mesh.position).normalize();
+
+                mo.vel.add(toTarget.multiplyScalar(0.025));
+                mo.mesh.position.add(mo.vel);
+                mo.vel.multiplyScalar(0.975);
+
+                if (mo.mesh.position.distanceTo(targetPos) < 2.5) {
+                    triggerPlayerTakeHit();
+                    createMiniExplosion(mo.mesh.position, 0xff3300);
+                    mo.life = 0;
+                    mo.shot = false;
+                }
+
+                for (let j = bullets.length - 1; j >= 0; j--) {
+                    const b = bullets[j];
+                    if (b.mesh.position.distanceTo(mo.mesh.position) < 1.8) {
+                        createHitSparks(mo.mesh.position);
+                        scene.remove(b.mesh);
+                        bullets.splice(j, 1);
+                        mo.life = 0;
+                        mo.shot = true;
+                        break;
+                    }
+                }
+
+                if (mo.life <= 0) {
+                    createMiniExplosion(mo.mesh.position, mo.shot ? 0xffffff : 0x00f0ff);
+                    scene.remove(mo.mesh);
+                    miniOrbs.splice(i, 1);
+                }
+            }
+
+            // Sparks Update (Consolidated)
+            for (let s of sparkPool) {
+                if (!s.active) continue;
+                s.mesh.position.add(s.vel);
+                s.vel.y -= 0.05; // Gravity for regular sparks
+                s.life--;
+
+                if (s.life <= 0) {
+                    s.active = false;
+                    s.mesh.visible = false;
+                }
+            }
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                b.mesh.position.add(b.velocity);
+                b.life--;
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    bullets.splice(i, 1);
+                }
+            }
+
+            for (let s of shellPool) {
+                if (!s.active) continue;
+                s.mesh.position.add(s.vel);
+                s.vel.y -= 0.015;
+                s.mesh.rotation.x += s.rotVel.x;
+                s.mesh.rotation.y += s.rotVel.y;
+                s.life--;
+                if (s.life <= 0 || s.mesh.position.y < 0) {
+                    s.active = false;
+                    s.mesh.visible = false;
+                }
+            }
+
+            flashSprite.material.opacity *= 0.7;
+
+            composer.render();
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        console.log('⚡ Gepard Update – UFO integriert');
+    </script>
+</body>
+</html>

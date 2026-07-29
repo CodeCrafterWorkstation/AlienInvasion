@@ -142,6 +142,86 @@
             text-shadow: 0 0 8px #00f0ff;
             opacity: 0.6;
         }
+        /* --- Neue HUD Elemente --- */
+        #compass-container {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 400px;
+            height: 30px;
+            overflow: hidden;
+            border-bottom: 1px solid rgba(0, 240, 255, 0.3);
+            pointer-events: none;
+            z-index: 10;
+        }
+        #compass-strip {
+            position: absolute;
+            white-space: nowrap;
+            font-family: monospace;
+            color: #00f0ff;
+            font-size: 14px;
+            transition: transform 0.05s linear;
+        }
+        #tank-orientation {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            width: 80px;
+            height: 80px;
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            background: rgba(0, 10, 20, 0.5);
+            border-radius: 4px;
+            z-index: 10;
+        }
+        #heat-gauge-wrap {
+            width: 100px;
+            height: 6px;
+            background: rgba(255, 0, 0, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 8px;
+            display: none; /* Nur bei MG anzeigen */
+        }
+        #heat-bar {
+            height: 100%;
+            width: 0%;
+            background: #ff3300;
+            box-shadow: 0 0 10px #ff3300;
+        }
+        #target-dist {
+            position: absolute;
+            left: 55%;
+            top: 52%;
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 14px;
+            text-shadow: 0 0 5px #00f0ff;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+        #speedometer {
+            position: absolute;
+            bottom: 110px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 18px;
+            text-shadow: 0 0 8px #00f0ff;
+            pointer-events: none;
+        }
+        #system-status {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            opacity: 0.7;
+            pointer-events: none;
+        }
+        .status-ok { color: #30d060; }
         #controller-status {
             color: #30d060;
             font-size: 11px;
@@ -183,7 +263,33 @@
         WAFFE:<br>
         <span id="wep1" class="active-weapon">[1] 35mm FLAK</span><br>
         <span id="wep2">[2] MG42 (Dauerfeuer‑Drift)</span>
+        <div id="heat-gauge-wrap"><div id="heat-bar"></div></div>
         <div id="controller-status">🎮 CONTROLLER: NICHT VERBUNDEN</div>
+    </div>
+
+    <div id="compass-container">
+        <div id="compass-strip">N --- 45 --- O --- 135 --- S --- 225 --- W --- 315 --- N</div>
+    </div>
+
+    <div id="tank-orientation">
+        <svg viewBox="0 0 100 100">
+            <!-- Wanne -->
+            <rect id="hull-icon" x="35" y="20" width="30" height="60" fill="none" stroke="#00f0ff" stroke-width="2" />
+            <!-- Turm -->
+            <g id="turret-icon">
+                <circle cx="50" cy="50" r="12" fill="none" stroke="#00f0ff" stroke-width="2" />
+                <line x1="50" y1="50" x2="50" y2="10" stroke="#00f0ff" stroke-width="4" />
+            </g>
+        </svg>
+    </div>
+
+    <div id="target-dist">RNG: ---</div>
+    <div id="speedometer">0.0 KM/H</div>
+    <div id="system-status">
+        SYSTEMS CHECK:<br>
+        ENGINE: <span class="status-ok">NOMINAL</span><br>
+        RADAR: <span class="status-ok">ACTIVE</span><br>
+        TRACKS: <span class="status-ok">OK</span>
     </div>
 
     <div id="crosshair">
@@ -219,9 +325,9 @@
             mouseSensitivity: 0.0025,
             controllerSensitivity: 0.035,
             deadzone: 0.15,
-            acceleration: 0.018,
-            maxSpeed: 0.35,
-            friction: 0.93,
+            acceleration: 0.015,       // Etwas langsamer für mehr "Gewicht"
+            maxSpeed: 0.54,            // Entspricht ca. 65 km/h (0.54 * 120)
+            friction: 0.96,            // Rollt etwas länger aus
             turnSpeed: 0.035,
             turretInertia: 0.045,      
             mgInertia: 0.12,           
@@ -1777,6 +1883,38 @@
             currentMgPitch = THREE.MathUtils.lerp(currentMgPitch, targetMgPitch, CONFIG.mgInertia);
             mgBaseGroup.rotation.y = currentMgYaw + (activeWeapon === 2 ? recoilYaw * 0.01 : 0);
             mgPivot.rotation.x = currentMgPitch + (activeWeapon === 2 ? recoilPitch * 0.01 : 0);
+
+            // --- HUD UPDATES ---
+            // 1. Kompass (Rotation der Wanne)
+            const heading = (gepardGroup.rotation.y * 180 / Math.PI) % 360;
+            // Verschiebung des Kompass-Streifens (360 Grad Mapping)
+            const compassOffset = (heading * 2.22) % 1000;
+            document.getElementById('compass-strip').style.transform = `translateX(${compassOffset}px)`;
+
+            // 2. Tank-Orientierung (Wanne vs Turm)
+            const turretRelAngle = (activeWeapon === 1 ? currentYaw : currentMgYaw) * 180 / Math.PI;
+            document.getElementById('turret-icon').setAttribute('transform', `rotate(${-turretRelAngle}, 50, 50)`);
+
+            // 3. MG-Hitze & Geschwindigkeit
+            const heatBar = document.getElementById('heat-bar');
+            const heatWrap = document.getElementById('heat-gauge-wrap');
+            if (activeWeapon === 2) {
+                heatWrap.style.display = 'block';
+                heatBar.style.width = (mgHeat * 100) + '%';
+                if (mgHeat > 0.8) heatBar.style.background = '#ff0000';
+                else heatBar.style.background = '#ff3300';
+            } else {
+                heatWrap.style.display = 'none';
+            }
+
+            const speedKmh = Math.abs(speed * 120).toFixed(1);
+            document.getElementById('speedometer').innerText = `${speedKmh} KM/H`;
+
+            // 4. Distanz zum Ziel
+            if (typeof enemyOrb !== 'undefined' && enemyOrb) {
+                const dist = gepardGroup.position.distanceTo(enemyOrb.position);
+                document.getElementById('target-dist').innerText = `RNG: ${dist.toFixed(1)}m`;
+            }
 
             // --- PRÄZISE FADENKREUZ-PROJEKTION ---
             const gunPivot = (activeWeapon === 1) ? barrelPivot : mgPivot;

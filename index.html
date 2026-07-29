@@ -1064,41 +1064,117 @@
         const gepardGroup = new THREE.Group();
         scene.add(gepardGroup);
 
+        // --- Hauptwanne (Chassis) ---
         const hull = createGlowComponent(new THREE.BoxGeometry(3.6, 1.2, 6.2), 0x00f0ff);
-        hull.position.y = 0.6;
+        hull.position.y = 1.0;
         gepardGroup.add(hull);
 
-        const trackGeo = new THREE.BoxGeometry(0.85, 1.0, 6.4);
-        const leftTrackMesh = new THREE.Mesh(trackGeo, new THREE.MeshBasicMaterial({ color: 0x020a15, wireframe: true }));
-        leftTrackMesh.position.set(-2.0, 0.5, 0);
-        gepardGroup.add(leftTrackMesh);
-        const rightTrackMesh = new THREE.Mesh(trackGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x020a15, wireframe: true }));
-        rightTrackMesh.position.set(2.0, 0.5, 0);
-        gepardGroup.add(rightTrackMesh);
+        // Deckplatte (Zusatzpanzerung)
+        const hullTop = createGlowComponent(new THREE.BoxGeometry(3.4, 0.2, 5.8), 0x00f0ff);
+        hullTop.position.y = 1.7;
+        gepardGroup.add(hullTop);
 
+        // Heck-Auspuff / Engine Vent
+        const exhaust = createGlowComponent(new THREE.BoxGeometry(2.8, 0.6, 0.4), 0x00f0ff);
+        exhaust.position.set(0, 1.3, 3.2);
+        gepardGroup.add(exhaust);
+
+        // --- Ketten & Laufwerk ---
+        function createTrack(side) {
+            const trackGroup = new THREE.Group();
+            const trackBase = createGlowComponent(new THREE.BoxGeometry(0.95, 1.0, 6.4), 0x00f0ff, 0x050505);
+            trackGroup.add(trackBase);
+
+            // Laufräder
+            const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.4, 12);
+            for(let i = 0; i < 6; i++) {
+                const wheel = createGlowComponent(wheelGeo, 0x00f0ff, 0x020a15);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(0, -0.1, -2.5 + i * 1.0);
+                wheel.userData.isWheel = true; // Markierung für die Animation
+                trackGroup.add(wheel);
+            }
+
+            // Schutzbleche
+            const fender = createGlowComponent(new THREE.BoxGeometry(1.1, 0.15, 6.6), 0x00f0ff);
+            fender.position.y = 0.55;
+            trackGroup.add(fender);
+
+            trackGroup.position.set(side * 2.1, 0.5, 0);
+            return trackGroup;
+        }
+        gepardGroup.add(createTrack(-1)); // Links
+        gepardGroup.add(createTrack(1));  // Rechts
+
+        // --- Turm ---
         const tankTurret = new THREE.Group();
-        tankTurret.position.set(0, 1.3, 0.3);
+        tankTurret.position.set(0, 1.8, 0.3);
         gepardGroup.add(tankTurret);
-        const turretBody = createGlowComponent(new THREE.BoxGeometry(2.7, 1.1, 3.4), 0x00f0ff);
-        turretBody.position.y = 0.55;
+
+        const turretBody = createGlowComponent(new THREE.BoxGeometry(2.7, 1.3, 3.4), 0x00f0ff);
+        turretBody.position.y = 0.65;
         tankTurret.add(turretBody);
 
+        // Turm-Luke
+        const hatch = createGlowComponent(new THREE.CylinderGeometry(0.5, 0.5, 0.15, 16), 0x00f0ff);
+        hatch.position.set(0.6, 1.35, -0.2);
+        tankTurret.add(hatch);
+
+        // Radar-Anlage (Heck des Turms)
+        const radarPole = createGlowComponent(new THREE.CylinderGeometry(0.1, 0.1, 1.2, 8), 0x00f0ff);
+        radarPole.position.set(0, 1.2, 1.5);
+        tankTurret.add(radarPole);
+
+        const radarDishGroup = new THREE.Group();
+        radarDishGroup.position.set(0, 1.8, 1.5);
+        tankTurret.add(radarDishGroup);
+        const dish = createGlowComponent(new THREE.BoxGeometry(2.0, 0.6, 0.1), 0x00f0ff);
+        radarDishGroup.add(dish);
+
+        // Radar-Scanner-Strahl (Optischer Effekt)
+        const radarBeamGeo = new THREE.PlaneGeometry(1.5, 3.0);
+        const radarBeam = new THREE.Mesh(radarBeamGeo, new THREE.MeshBasicMaterial({
+            color: 0x00ffcc,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending
+        }));
+        radarBeam.rotation.x = -Math.PI / 2.5;
+        radarBeam.position.z = -1.5;
+        radarDishGroup.add(radarBeam);
+
+        // Antenne
+        const antennaBase = createGlowComponent(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), 0x00f0ff);
+        antennaBase.position.set(-0.8, 1.3, 0.8);
+        tankTurret.add(antennaBase);
+        const antennaWire = createGlowComponent(new THREE.CylinderGeometry(0.01, 0.02, 2.5, 6), 0x00f0ff);
+        antennaWire.position.y = 1.25;
+        antennaBase.add(antennaWire);
+        window.antennaWire = antennaWire; // Global verfügbar für Animation
+
         const barrelPivot = new THREE.Group();
-        barrelPivot.position.set(0, 0.6, -1.0);
+        barrelPivot.position.set(0, 0.8, -1.0);
         tankTurret.add(barrelPivot);
 
-        const gunGeo = new THREE.CylinderGeometry(0.12, 0.12, 5.0, 12);
-        const leftGun = createGlowComponent(gunGeo, 0x00ffff);
-        leftGun.rotation.x = Math.PI / 2;
-        leftGun.position.set(-1.4, 0.1, -2.0);
-        barrelPivot.add(leftGun);
-        const rightGun = createGlowComponent(gunGeo, 0x00ffff);
-        rightGun.rotation.x = Math.PI / 2;
-        rightGun.position.set(1.4, 0.1, -2.0);
-        barrelPivot.add(rightGun);
+        const gunGeo = new THREE.CylinderGeometry(0.12, 0.15, 5.0, 12);
+        function createGepardGun(side) {
+            const gun = createGlowComponent(gunGeo, 0x00ffff);
+            gun.rotation.x = Math.PI / 2;
+            gun.position.set(side * 1.5, 0.1, -1.8);
 
+            // Mündungsfeuerdämpfer (Spitze)
+            const muzzle = createGlowComponent(new THREE.CylinderGeometry(0.18, 0.12, 0.4, 12), 0x00ffff);
+            muzzle.position.y = -2.6;
+            gun.add(muzzle);
+            return gun;
+        }
+        barrelPivot.add(createGepardGun(-1));
+        barrelPivot.add(createGepardGun(1));
+
+        // MG (Oben auf dem Turm)
         const mgBaseGroup = new THREE.Group();
-        mgBaseGroup.position.set(0, 2.5, 0.3);
+        mgBaseGroup.position.set(-0.6, 2.5, -0.2);
         gepardGroup.add(mgBaseGroup);
         const mgPivot = new THREE.Group();
         mgBaseGroup.add(mgPivot);
@@ -1112,6 +1188,25 @@
         const mgMuzzleLight = new THREE.PointLight(0xff00aa, 0, 15);
         mgMuzzleLight.position.set(0, 0, -1.8);
         mgPivot.add(mgMuzzleLight);
+
+        // --- Beleuchtung ---
+        // Frontlichter (Cyan)
+        const frontLightGeo = new THREE.BoxGeometry(0.4, 0.2, 0.1);
+        const leftLight = createGlowComponent(frontLightGeo, 0x00ffff, 0x00ffff);
+        leftLight.position.set(-1.4, 1.4, -3.1);
+        gepardGroup.add(leftLight);
+        const rightLight = createGlowComponent(frontLightGeo, 0x00ffff, 0x00ffff);
+        rightLight.position.set(1.4, 1.4, -3.1);
+        gepardGroup.add(rightLight);
+
+        // Rücklichter (Rot)
+        const backLightGeo = new THREE.BoxGeometry(0.4, 0.2, 0.1);
+        const leftBackLight = createGlowComponent(backLightGeo, 0xff0000, 0xff0000);
+        leftBackLight.position.set(-1.4, 1.4, 3.4);
+        gepardGroup.add(leftBackLight);
+        const rightBackLight = createGlowComponent(backLightGeo, 0xff0000, 0xff0000);
+        rightBackLight.position.set(1.4, 1.4, 3.4);
+        gepardGroup.add(rightBackLight);
 
         function createFlashTex() {
             const c = document.createElement('canvas');
@@ -1134,13 +1229,65 @@
             blending: THREE.AdditiveBlending
         }));
         flashSprite.scale.set(4, 4, 1);
-        flashSprite.position.set(0, 0, -4.5);
+        flashSprite.position.set(0, 0, -3.5);
         barrelPivot.add(flashSprite);
 
         const playerAvatar = createGlowComponent(new THREE.BoxGeometry(0.6, 1.8, 0.6), 0xff00aa, 0x110022);
         playerAvatar.position.y = 0.9;
         playerAvatar.visible = false;
         scene.add(playerAvatar);
+
+        // --- ZITADELLE PRIMUS - GALAKTISCHES HQ ---
+        const bunkerGroup = new THREE.Group();
+        bunkerGroup.position.set(500, 0, 500); // Weit draußen am Rand der Welt
+        scene.add(bunkerGroup);
+
+        const citColor = 0x00ffcc;
+        const bW = 300, bH = 80, bD = 250;
+
+        // Mega-Plattform
+        const megaPlatform = createGlowComponent(new THREE.BoxGeometry(bW + 200, 10, bD + 200), citColor, 0x000805);
+        megaPlatform.position.y = 5;
+        bunkerGroup.add(megaPlatform);
+
+        // Der "Dom der Ewigkeit" (Reaktorraum)
+        const reactorDome = createGlowComponent(new THREE.SphereGeometry(bW/2.5, 32, 16, 0, Math.PI*2, 0, Math.PI/2), 0x00ffff, 0x000508);
+        reactorDome.position.y = 10;
+        bunkerGroup.add(reactorDome);
+
+        // Energie-Säule (Kern)
+        const energyPillar = createGlowComponent(new THREE.CylinderGeometry(15, 25, bH + 100, 16), 0x00ffff, 0x001122);
+        energyPillar.position.y = (bH + 100) / 2;
+        bunkerGroup.add(energyPillar);
+
+        // Himmels-Strahler (Beams)
+        const beams = [];
+        [[-1,-1], [1,-1], [1,1], [-1,1]].forEach(([sx, sz]) => {
+            const beam = createGlowComponent(new THREE.CylinderGeometry(2, 5, 2000, 12), 0x00ffff);
+            beam.position.set(sx * (bW/2 + 50), 1000, sz * (bD/2 + 50));
+            bunkerGroup.add(beam);
+            beams.push(beam);
+
+            // Massiver Turm unter dem Beam
+            const baseTower = createGlowComponent(new THREE.BoxGeometry(40, bH + 20, 40), citColor, 0x000000);
+            baseTower.position.set(sx * (bW/2 + 50), (bH+20)/2 + 10, sz * (bD/2 + 50));
+            bunkerGroup.add(baseTower);
+        });
+
+        // Schwebende Holo-Daten-Ringe
+        const holoRings = [];
+        for(let i=0; i<3; i++) {
+            const hRing = createGlowComponent(new THREE.TorusGeometry(bW/1.8 + i*15, 0.5, 16, 100), 0xff00aa);
+            hRing.rotation.x = Math.PI/2;
+            hRing.position.y = bH + 40 + i*20;
+            bunkerGroup.add(hRing);
+            holoRings.push(hRing);
+        }
+
+        // Monumentaler Zitadellen-Eingang
+        const arch = createGlowComponent(new THREE.TorusGeometry(60, 5, 16, 32, Math.PI), citColor);
+        arch.position.set(0, 10, bD/2 + 80);
+        bunkerGroup.add(arch);
 
         initPools();
 
@@ -1395,6 +1542,24 @@
         function animate() {
             requestAnimationFrame(animate);
 
+            // Zitadellen-Animation
+            if (typeof energyPillar !== 'undefined') {
+                const t = Date.now() * 0.001;
+                energyPillar.rotation.y = t * 0.2;
+                if (typeof holoRings !== 'undefined') {
+                    holoRings.forEach((r, i) => {
+                        r.rotation.z = t * (0.1 + i * 0.05);
+                        r.position.y += Math.sin(t + i) * 0.05;
+                    });
+                }
+                energyPillar.scale.x = energyPillar.scale.z = 1 + Math.sin(t * 2) * 0.05;
+            }
+
+            // Radar-Animation
+            if (typeof radarDishGroup !== 'undefined') {
+                radarDishGroup.rotation.y += 0.05;
+            }
+
             handleGamepad();
 
             if ((isMouseDown && isPointerLocked) || isGamepadShooting) shoot();
@@ -1487,11 +1652,22 @@
                 if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
                 gepardGroup.translateZ(-speed);
 
-                const tankSpeedDelta = Math.abs(speed);
-                leftTrackMesh.position.y = 0.5 + Math.sin(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
-                rightTrackMesh.position.y = 0.5 + Math.cos(Date.now() * 0.02 * tankSpeedDelta) * 0.02;
+                // Ketten & Radar Animation
+                const t = Date.now() * 0.001;
+                gepardGroup.traverse(obj => {
+                    // Drehe Laufräder
+                    if (obj.userData && obj.userData.isWheel) {
+                        obj.rotation.x += speed * 2;
+                    }
+                });
 
-                const targetTiltX = -accelerationDelta * 1.5 + Math.sin(Date.now() * 0.015) * 0.02 * tankSpeedDelta;
+                // Antennen-Wackeln
+                if (window.antennaWire) {
+                    window.antennaWire.rotation.x = Math.sin(t * 10) * 0.05 * Math.abs(speed) + (speed * 0.2);
+                    window.antennaWire.rotation.z = Math.cos(t * 12) * 0.03;
+                }
+
+                const targetTiltX = -accelerationDelta * 1.5 + Math.sin(Date.now() * 0.015) * 0.02 * Math.abs(speed);
                 const targetTiltZ = -turnVelocity * 0.8;
                 currentTiltX = THREE.MathUtils.lerp(currentTiltX, targetTiltX, 0.15);
                 currentTiltZ = THREE.MathUtils.lerp(currentTiltZ, targetTiltZ, 0.15);

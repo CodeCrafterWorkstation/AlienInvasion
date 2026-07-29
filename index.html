@@ -624,6 +624,11 @@
                 } else {
                     planeInstancedMesh.setMatrixAt(ship.index, tempMatrix);
                 }
+
+                // Audio-Check: Fly-by Sounds für nahe Objekte
+                if (ship.position.distanceTo(camera.position) < 250) {
+                    if (Math.random() > 0.99) playFlyBy(ship.position, ship.velocity);
+                }
             });
 
             ufoInstancedMesh.instanceMatrix.needsUpdate = true;
@@ -641,6 +646,10 @@
                             tracer.mesh.material.opacity = 1.0;
                             tracer.mesh.material.color.set(shooter.type === 'ufo' ? 0x00f0ff : 0xff00aa);
                             tracer.life = 25;
+                            // Sound für Schüsse
+                            if (shooter.position.distanceTo(camera.position) < 600) {
+                                playSkyExplosion(shooter.position, true);
+                            }
                         }
                     }
                 } else {
@@ -649,19 +658,42 @@
                 }
             });
 
-            if (Math.random() > 0.97) spawnAmbientFlak();
+            if (Math.random() > 0.97) {
+                const flakPos = new THREE.Vector3(
+                    (Math.random() - 0.5) * 2000,
+                    300 + Math.random() * 500,
+                    (Math.random() - 0.5) * 2000
+                );
+                spawnAmbientFlak(flakPos);
+                playSkyExplosion(flakPos, true);
+            }
         }
 
-        function spawnAmbientFlak() {
-            const pos = new THREE.Vector3(
+        function spawnAmbientFlak(customPos = null) {
+            const pos = customPos || new THREE.Vector3(
                 (Math.random() - 0.5) * 2000,
                 300 + Math.random() * 500,
                 (Math.random() - 0.5) * 2000
             );
-            const flash = new THREE.PointLight(Math.random() > 0.5 ? 0xffaa00 : 0x00ffff, 20, 100);
-            flash.position.copy(pos);
-            scene.add(flash);
-            setTimeout(() => scene.remove(flash), 150);
+
+            createExplosion(pos, 0xffaa00);
+
+            const light = new THREE.PointLight(0xffaa00, 50, 400);
+            light.position.copy(pos);
+            scene.add(light);
+
+            let frames = 0;
+            const animateLight = () => {
+                frames++;
+                light.intensity *= 0.85;
+                if (frames > 20) {
+                    scene.remove(light);
+                    light.dispose();
+                } else {
+                    requestAnimationFrame(animateLight);
+                }
+            };
+            animateLight();
         }
 
         function getShell() {
@@ -745,7 +777,13 @@
         }
 
         function initContinuousAudio() {
-            if (!audioCtx) return;
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
             const now = audioCtx.currentTime;
 
             masterReverb = audioCtx.createConvolver();
@@ -1322,6 +1360,105 @@
                 sp.vel.set((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2);
                 sp.life = 15;
             }
+        }
+
+        function playSkyExplosion(pos, isAmbient = false) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dist = pos.distanceTo(camera.position);
+            if (dist > 1500) return; // Zu weit weg
+
+            const panner = audioCtx.createPanner();
+            panner.panningModel = 'HRTF';
+            panner.positionX.setValueAtTime(pos.x, now);
+            panner.positionY.setValueAtTime(pos.y, now);
+            panner.positionZ.setValueAtTime(pos.z, now);
+            panner.connect(masterReverb);
+
+            // Tiefes Grollen (The "OOMPH")
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(40 + Math.random() * 20, now);
+            osc.frequency.exponentialRampToValueAtTime(10, now + 1.5);
+
+            // Lautstärke nimmt mit Distanz ab (Quadratisch für Realismus)
+            const volume = Math.max(0, 1.0 - (dist / 1500));
+            g.gain.setValueAtTime(isAmbient ? volume * 0.4 : volume * 1.5, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+
+            // Tiefpass-Filter für Distanz-Muffeling
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(Math.max(100, 3000 - dist * 2), now);
+
+            osc.connect(filter);
+            filter.connect(g);
+            g.connect(panner);
+
+            osc.start(now);
+            osc.stop(now + 2.0);
+
+            // Weit entferntes Echo-Rauschen
+            if (volume > 0.4) {
+                const noise = audioCtx.createBufferSource();
+                const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 1.0, audioCtx.sampleRate);
+                const d = buf.getChannelData(0);
+                for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.1));
+                noise.buffer = buf;
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(volume * 0.2, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                noise.connect(noiseG);
+                noiseG.connect(panner);
+                noise.start(now);
+            }
+        }
+
+        function playFlyBy(shipPos, velocity) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+
+            const panner = audioCtx.createPanner();
+            panner.panningModel = 'HRTF';
+            panner.positionX.setValueAtTime(shipPos.x, now);
+            panner.positionY.setValueAtTime(shipPos.y, now);
+            panner.positionZ.setValueAtTime(shipPos.z, now);
+            panner.connect(audioCtx.destination);
+
+            // Komplexer Triebwerks-Sound (Shepard-Tone-ähnlich oder Jet)
+            const osc1 = audioCtx.createOscillator();
+            const osc2 = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+
+            osc1.type = 'sawtooth';
+            osc2.type = 'square';
+
+            // Doppler-Effekt Simulation
+            const freq = 120 + Math.random() * 50;
+            osc1.frequency.setValueAtTime(freq * 1.5, now);
+            osc2.frequency.setValueAtTime(freq * 0.8, now);
+            osc1.frequency.exponentialRampToValueAtTime(freq * 0.5, now + 1.2);
+            osc2.frequency.exponentialRampToValueAtTime(freq * 0.3, now + 1.2);
+
+            g.gain.setValueAtTime(0, now);
+            g.gain.linearRampToValueAtTime(0.15, now + 0.3);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(800, now);
+            filter.Q.setValueAtTime(1.0, now);
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(g);
+            g.connect(panner);
+
+            osc1.start(now);
+            osc2.start(now);
+            osc1.stop(now + 1.2);
+            osc2.stop(now + 1.2);
         }
 
         enemyOrb = createEnemyOrb();

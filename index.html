@@ -592,18 +592,19 @@
                     velocity: new THREE.Vector3(),
                     phase: Math.random() * Math.PI * 2,
                     seed: Math.random(),
-                    lastFire: 0
+                    fireCooldown: 0,
+                    burstCount: 0
                 };
                 skyShips.push(ship);
             }
 
-            // Erhöhter Tracer-Pool
-                for (let i = 0; i < 60; i++) {
+            // Erhöhter Tracer-Pool für intensives segmentiertes Feuer
+                for (let i = 0; i < 500; i++) {
                     const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
                     const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
                     const line = new THREE.Line(lineGeo, lineMat);
                     scene.add(line);
-                    skyTracers.push({ mesh: line, life: 0 });
+                    skyTracers.push({ mesh: line, life: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3() });
                 }
             } catch (e) {
                 console.error("Critical error in initSkyBattle:", e);
@@ -635,7 +636,6 @@
                     const intensity = Math.sin((divePhase / 4) * Math.PI);
                     targetX *= (1 - intensity * 0.8);
                     targetZ *= (1 - intensity * 0.8);
-                    // Sicherere Interpolation
                     const lerp = (a, b, t) => a + (b - a) * t;
                     targetY = lerp(targetY, 15 + Math.random() * 20, intensity);
                 }
@@ -660,7 +660,6 @@
                     planeInstancedMesh.setMatrixAt(ship.index, tempMatrix);
                 }
 
-                // Audio-Check: Fly-by Sounds
                 const dist = ship.position.distanceTo(camera.position);
                 if (dist < 150) {
                     if (Math.random() > 0.98 && typeof playFlyBy === 'function') {
@@ -672,54 +671,105 @@
             ufoInstancedMesh.instanceMatrix.needsUpdate = true;
             planeInstancedMesh.instanceMatrix.needsUpdate = true;
 
-            // Combat Logic (Mündungsfeuer für Flugzeuge, Laser für UFOs)
-            skyTracers.forEach(tracer => {
-                if (tracer.life <= 0) {
-                    if (Math.random() > 0.90) { // Häufigeres Feuern
-                        const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
-                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 900);
-                        if (target) {
-                            // Sicherere Methode zum Aktualisieren der Linie
-                            const positions = tracer.mesh.geometry.attributes.position;
-                            positions.setXYZ(0, shooter.position.x, shooter.position.y, shooter.position.z);
-                            positions.setXYZ(1, target.position.x, target.position.y, target.position.z);
-                            positions.needsUpdate = true;
+            // Combat Logic: Schiffe feuern in Salven (Segmentiertes Feuer)
+            skyShips.forEach(ship => {
+                if (ship.fireCooldown > 0) {
+                    ship.fireCooldown--;
+                } else {
+                    if (Math.random() > 0.7) {
+                        // Zufälliges Ziel aus gegnerischer Gruppe wählen
+                        const enemies = skyShips.filter(s => s.type !== ship.type && s.position.distanceTo(ship.position) < 1200);
+                        if (enemies.length > 0) {
+                            const target = enemies[Math.floor(Math.random() * enemies.length)];
+                            const tracer = skyTracers.find(t => t.life <= 0);
+                            if (tracer) {
+                                tracer.isMG = (ship.type === 'plane');
+                                tracer.mesh.visible = true;
+                                tracer.mesh.material.opacity = 1.0;
 
-                            tracer.mesh.material.opacity = 1.0;
+                                if (tracer.isMG) {
+                                    // Segmentiertes MG-Feuer für Flugzeuge
+                                    tracer.mesh.material.color.set(0xffaa00);
+                                    tracer.pos.copy(ship.position);
+                                    tracer.vel.subVectors(target.position, ship.position).normalize().multiplyScalar(22.0); // Schneller
+                                    // Streuung für "chaotisches" Gefecht
+                                    tracer.vel.x += (Math.random() - 0.5) * 1.2;
+                                    tracer.vel.y += (Math.random() - 0.5) * 1.2;
+                                    tracer.vel.z += (Math.random() - 0.5) * 1.2;
+                                    tracer.life = 70 + Math.random() * 30;
 
-                            if (shooter.type === 'plane') {
-                                tracer.mesh.material.color.set(0xffaa00);
-                                tracer.isMG = true;
-                            } else {
-                                tracer.mesh.material.color.set(0x00f0ff);
-                                tracer.isMG = false;
-                            }
+                                    // Salven-Logik
+                                    ship.burstCount++;
+                                    if (ship.burstCount < 10) {
+                                        ship.fireCooldown = 2; // Schnelleres MG-Feuer in der Salve
+                                    } else {
+                                        ship.burstCount = 0;
+                                        ship.fireCooldown = 80 + Math.random() * 150; // Etwas längere Pause
+                                    }
+                                } else {
+                                    // UFO Laser: Pulsierender Strahl
+                                    tracer.mesh.material.color.set(0x00f0ff);
+                                    const positions = tracer.mesh.geometry.attributes.position;
+                                    positions.setXYZ(0, ship.position.x, ship.position.y, ship.position.z);
+                                    positions.setXYZ(1, target.position.x, target.position.y, target.position.z);
+                                    positions.needsUpdate = true;
+                                    tracer.life = 20;
+                                    ship.fireCooldown = 100 + Math.random() * 100;
+                                }
 
-                            tracer.life = tracer.isMG ? 15 : 30;
-                            if (shooter.position.distanceTo(camera.position) < 600) {
-                                playSkyExplosion(shooter.position, true);
-                            }
-
-                            if (Math.random() > 0.98) {
-                                createMiniExplosion(target.position, 0xff4400);
+                                if (ship.position.distanceTo(camera.position) < 600 && Math.random() > 0.8) {
+                                    playSkyExplosion(ship.position, true);
+                                }
+                                if (Math.random() > 0.98) {
+                                    createMiniExplosion(target.position, 0xff4400);
+                                }
                             }
                         }
-                    }
-                } else {
-                    tracer.life--;
-                    if (tracer.isMG) {
-                        tracer.mesh.material.opacity = Math.random() > 0.3 ? 1.0 : 0.2;
-                    } else {
-                        tracer.mesh.material.opacity *= 0.9;
                     }
                 }
             });
 
-            if (Math.random() > 0.97) {
+            // Tracer-Animation (Positions-Update)
+            skyTracers.forEach(tracer => {
+                if (tracer.life > 0) {
+                    tracer.life--;
+                    if (tracer.isMG) {
+                        tracer.pos.add(tracer.vel);
+                        const positions = tracer.mesh.geometry.attributes.position;
+                        // Kurzes Segment für "Projektil-Look" - angepasst für Geschwindigkeit
+                        const tLen = 0.15;
+                        positions.setXYZ(0, tracer.pos.x, tracer.pos.y, tracer.pos.z);
+                        positions.setXYZ(1,
+                            tracer.pos.x - tracer.vel.x * tLen,
+                            tracer.pos.y - tracer.vel.y * tLen,
+                            tracer.pos.z - tracer.vel.z * tLen
+                        );
+                        positions.needsUpdate = true;
+                        // Flimmern
+                        tracer.mesh.material.opacity = Math.random() > 0.1 ? 1.0 : 0.2;
+                    } else {
+                        // UFO-Laser Fading & Jitter
+                        tracer.mesh.material.opacity *= 0.85;
+                        const positions = tracer.mesh.geometry.attributes.position;
+                        // Jitter-Effekt für den Strahl
+                        for(let i=0; i<6; i++) {
+                            positions.array[i] += (Math.random()-0.5) * 0.8;
+                        }
+                        positions.needsUpdate = true;
+                    }
+
+                    if (tracer.life <= 0) {
+                        tracer.mesh.visible = false;
+                        tracer.mesh.material.opacity = 0;
+                    }
+                }
+            });
+
+            if (Math.random() > 0.96) {
                 const flakPos = new THREE.Vector3(
-                    (Math.random() - 0.5) * 2000,
-                    300 + Math.random() * 500,
-                    (Math.random() - 0.5) * 2000
+                    (Math.random() - 0.5) * 2500,
+                    300 + Math.random() * 600,
+                    (Math.random() - 0.5) * 2500
                 );
                 spawnAmbientFlak(flakPos);
                 playSkyExplosion(flakPos, true);
@@ -1564,6 +1614,15 @@
             g.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
 
             const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(4000, now);
+            filter.frequency.exponentialRampToValueAtTime(1000, now + 1.8);
+
+            osc1.connect(g);
+            osc2.connect(g);
+            g.connect(filter);
+            filter.connect(panner);
+
             osc1.start(now);
             osc2.start(now);
             osc1.stop(now + 1.8);

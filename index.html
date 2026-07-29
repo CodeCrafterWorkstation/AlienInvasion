@@ -199,6 +199,52 @@
             font-size: 14px;
             transition: transform 0.05s linear;
         }
+        #system-status {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 160px;
+            background: rgba(0, 10, 25, 0.8);
+            border: 1px solid #00f0ff;
+            padding: 10px;
+            color: #00f0ff;
+            font-size: 10px;
+            z-index: 100;
+            pointer-events: none;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+        }
+        .status-item {
+            margin-bottom: 8px;
+        }
+        .status-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 2px;
+            text-transform: uppercase;
+        }
+        .status-bar-bg {
+            width: 100%;
+            height: 4px;
+            background: rgba(0, 240, 255, 0.2);
+        }
+        .status-bar-fill {
+            height: 100%;
+            background: #00f0ff;
+            width: 100%;
+            transition: width 0.3s;
+        }
+        .glitch-text {
+            animation: text-glitch 0.2s infinite;
+            color: #ff00aa !important;
+        }
+        @keyframes text-glitch {
+            0% { transform: translate(0); }
+            20% { transform: translate(-2px, 1px); }
+            40% { transform: translate(2px, -1px); }
+            60% { transform: translate(-1px, -1px); }
+            80% { transform: translate(1px, 1px); }
+            100% { transform: translate(0); }
+        }
         #tank-orientation {
             position: absolute;
             bottom: 30px;
@@ -246,7 +292,7 @@
             text-shadow: 0 0 8px #00f0ff;
             pointer-events: none;
         }
-        #system-status {
+        #legacy-status {
             position: absolute;
             bottom: 30px;
             left: 30px;
@@ -296,6 +342,26 @@
     <div id="radar-container">
         <div id="radar-sweep"></div>
         <div id="radar-blip"></div>
+        <!-- Dynamische Blips werden hier per JS eingefügt -->
+    </div>
+
+    <div id="system-status">
+        <div class="status-item">
+            <div class="status-label"><span>Reactor</span><span id="stat-reactor">NOMINAL</span></div>
+            <div class="status-bar-bg"><div id="bar-reactor" class="status-bar-fill"></div></div>
+        </div>
+        <div class="status-item">
+            <div class="status-label"><span>Turret Drive</span><span id="stat-turret">ONLINE</span></div>
+            <div class="status-bar-bg"><div id="bar-turret" class="status-bar-fill"></div></div>
+        </div>
+        <div class="status-item">
+            <div class="status-label"><span>FCS Link</span><span id="stat-fcs">ACTIVE</span></div>
+            <div class="status-bar-bg"><div id="bar-fcs" class="status-bar-fill"></div></div>
+        </div>
+        <div class="status-item">
+            <div class="status-label"><span>Armor Integrity</span><span id="stat-armor">100%</span></div>
+            <div class="status-bar-bg"><div id="bar-armor" class="status-bar-fill" style="width: 100%;"></div></div>
+        </div>
     </div>
 
     <div id="info">KLICKEN ZUM AKTIVIEREN | WASD / Stick: Fahren | MAUS / Stick: Zielen | 1/2 / Y: Waffe | F / B: Ein‑/Aussteigen</div>
@@ -326,7 +392,7 @@
 
     <div id="target-dist">RNG: ---</div>
     <div id="speedometer">0.0 KM/H</div>
-    <div id="system-status">
+    <div id="legacy-status">
         SYSTEMS CHECK:<br>
         ENGINE: <span class="status-ok">NOMINAL</span><br>
         RADAR: <span class="status-ok">ACTIVE</span><br>
@@ -449,49 +515,41 @@
             skyBattleGroup = new THREE.Group();
             scene.add(skyBattleGroup);
 
-            const ufoGeo = new THREE.ConeGeometry(4, 8, 3); // Dreieckig
+            const ufoGeo = new THREE.ConeGeometry(4, 8, 3);
             const ufoMat = new THREE.MeshBasicMaterial({ color: 0xff00aa, wireframe: true });
 
             const planeGeo = new THREE.BoxGeometry(6, 0.5, 1);
             const wingGeo = new THREE.BoxGeometry(1, 0.2, 5);
             const planeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, wireframe: true });
 
-            // 40 UFOs erstellen
-            for (let i = 0; i < 40; i++) {
-                const ufo = new THREE.Mesh(ufoGeo, ufoMat);
-                ufo.userData = {
-                    angle: Math.random() * Math.PI * 2,
-                    radius: 800 + Math.random() * 400,
-                    height: 300 + Math.random() * 200,
-                    speed: 0.002 + Math.random() * 0.003,
-                    type: 'ufo'
+            // 50 UFOs und 50 Flugzeuge für massive Action
+            for (let i = 0; i < 100; i++) {
+                const isUfo = i < 50;
+                let ship;
+                if (isUfo) {
+                    ship = new THREE.Mesh(ufoGeo, ufoMat);
+                } else {
+                    ship = new THREE.Group();
+                    ship.add(new THREE.Mesh(planeGeo, planeMat), new THREE.Mesh(wingGeo, planeMat));
+                }
+
+                ship.userData = {
+                    type: isUfo ? 'ufo' : 'plane',
+                    seed: Math.random() * 1000,
+                    phaseX: Math.random() * Math.PI * 2,
+                    phaseY: Math.random() * Math.PI * 2,
+                    phaseZ: Math.random() * Math.PI * 2,
+                    speed: 0.2 + Math.random() * 0.3,
+                    range: 800 + Math.random() * 600
                 };
-                skyBattleGroup.add(ufo);
-                skyShips.push(ufo);
+                skyBattleGroup.add(ship);
+                skyShips.push(ship);
             }
 
-            // 40 Flugzeuge erstellen
+            // Erhöhter Tracer-Pool für mehr Laser am Himmel
             for (let i = 0; i < 40; i++) {
-                const plane = new THREE.Group();
-                const body = new THREE.Mesh(planeGeo, planeMat);
-                const wings = new THREE.Mesh(wingGeo, planeMat);
-                plane.add(body, wings);
-
-                plane.userData = {
-                    angle: Math.random() * Math.PI * 2,
-                    radius: 700 + Math.random() * 500,
-                    height: 250 + Math.random() * 150,
-                    speed: 0.004 + Math.random() * 0.004,
-                    type: 'plane'
-                };
-                skyBattleGroup.add(plane);
-                skyShips.push(plane);
-            }
-
-            // Tracer Pool (Laserstrahlen im Himmel)
-            for (let i = 0; i < 15; i++) {
-                const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
-                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,10)]);
+                const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
                 const line = new THREE.Line(lineGeo, lineMat);
                 skyBattleGroup.add(line);
                 skyTracers.push({ mesh: line, life: 0 });
@@ -499,45 +557,44 @@
         }
 
         function updateSkyBattle() {
-            const time = Date.now() * 0.001;
+            const time = Date.now() * 0.0005;
 
             skyShips.forEach(ship => {
                 const d = ship.userData;
-                d.angle += d.speed;
+                const t = time * d.speed + d.seed;
 
-                // Flugbahn
-                ship.position.x = Math.cos(d.angle) * d.radius;
-                ship.position.z = Math.sin(d.angle) * d.radius;
-                ship.position.y = d.height + Math.sin(d.angle * 2) * 50;
+                // Kreuz und Quer Flugbahnen durch überlagerte Sinuswellen
+                const oldPos = ship.position.clone();
+                ship.position.x = Math.sin(t * 0.7 + d.phaseX) * d.range;
+                ship.position.z = Math.cos(t * 0.5 + d.phaseZ) * d.range;
+                ship.position.y = 200 + Math.sin(t * 1.1 + d.phaseY) * 200;
 
-                // Ausrichtung in Flugrichtung
-                ship.lookAt(
-                    Math.cos(d.angle + 0.1) * d.radius,
-                    d.height + Math.sin((d.angle + 0.1) * 2) * 50,
-                    Math.sin(d.angle + 0.1) * d.radius
-                );
-
-                // UFOs zusätzlich rotieren lassen
-                if (d.type === 'ufo') ship.rotation.z += 0.1;
+                // Ausrichtung in Bewegungsrichtung
+                ship.lookAt(ship.position.clone().add(ship.position.clone().sub(oldPos)));
+                if (d.type === 'ufo') ship.rotation.z += 0.2;
             });
 
-            // Zufällige Laser-Blitze
+            // Aggressives Feuerleitsystem
             skyTracers.forEach(tracer => {
                 if (tracer.life <= 0) {
-                    if (Math.random() > 0.98) {
+                    if (Math.random() > 0.90) { // Höhere Chance zu schießen
                         const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
-                        const target = skyShips[Math.floor(Math.random() * skyShips.length)];
+                        // Suche einen Gegner der anderen Fraktion
+                        const target = skyShips.find(s =>
+                            s.userData.type !== shooter.userData.type &&
+                            s.position.distanceTo(shooter.position) < 500
+                        );
 
-                        if (shooter !== target && shooter.position.distanceTo(target.position) < 400) {
+                        if (target) {
                             tracer.mesh.geometry.setFromPoints([shooter.position, target.position]);
                             tracer.mesh.material.opacity = 1.0;
                             tracer.mesh.material.color.set(shooter.userData.type === 'ufo' ? 0xff00aa : 0x00f0ff);
-                            tracer.life = 10;
+                            tracer.life = 15;
                         }
                     }
                 } else {
                     tracer.life--;
-                    tracer.mesh.material.opacity *= 0.8;
+                    tracer.mesh.material.opacity *= 0.85;
                 }
             });
         }
@@ -2065,14 +2122,17 @@
             document.getElementById('speedometer').innerText = `${speedKmh} KM/H`;
 
             // 4. Distanz zum Ziel & Radar
+            const radarContainer = document.getElementById('radar-container');
+            const oldBlips = radarContainer.querySelectorAll('.sky-blip');
+            oldBlips.forEach(b => b.remove());
+
             if (typeof ufoPrototype !== 'undefined' && ufoPrototype) {
                 const dist = gepardGroup.position.distanceTo(ufoPrototype.position);
                 document.getElementById('target-dist').innerText = `RNG: ${dist.toFixed(1)}m`;
 
-                // Radar Logik
+                // Radar Logik für Haupt-UFO
                 const radarBlip = document.getElementById('radar-blip');
                 const relPos = ufoPrototype.position.clone().sub(gepardGroup.position);
-                // In lokale Panzer-Koordinaten umrechnen (Y-Rotation)
                 const angle = -gepardGroup.rotation.y;
                 const rx = relPos.x * Math.cos(angle) - relPos.z * Math.sin(angle);
                 const rz = relPos.x * Math.sin(angle) + relPos.z * Math.cos(angle);
@@ -2089,21 +2149,72 @@
                 }
             }
 
+            // Sky Battle Blips auf Radar
+            if (typeof skyShips !== 'undefined' && skyShips) {
+                skyShips.forEach((ship, index) => {
+                    if (index % 4 !== 0) return; // Nur jedes 4. Schiff für Performance
+                    if (!ship || !ship.position) return;
+                    const sDist = gepardGroup.position.distanceTo(ship.position);
+                    if (sDist < 1200) {
+                        const sRel = ship.position.clone().sub(gepardGroup.position);
+                        const sAngle = -gepardGroup.rotation.y;
+                        const srx = sRel.x * Math.cos(sAngle) - sRel.z * Math.sin(sAngle);
+                        const srz = sRel.x * Math.sin(sAngle) + sRel.z * Math.cos(sAngle);
+
+                        const blip = document.createElement('div');
+                        blip.className = 'sky-blip';
+                        blip.style.position = 'absolute';
+                        blip.style.width = '2px';
+                        blip.style.height = '2px';
+                        blip.style.background = ship.userData.type === 'ufo' ? '#ff00aa' : '#00f0ff';
+                        blip.style.left = (60 + (srx / 1200) * 55) + 'px';
+                        blip.style.top = (60 + (srz / 1200) * 55) + 'px';
+                        blip.style.opacity = '0.6';
+                        radarContainer.appendChild(blip);
+                    }
+                });
+            }
+
+            // --- SYSTEM STATUS UPDATE ---
+            const armorStat = document.getElementById('stat-armor');
+            const armorBar = document.getElementById('bar-armor');
+            const systemStatus = document.getElementById('system-status');
+
+            if (shakeIntensity > 0.5) {
+                systemStatus.classList.add('glitch-text');
+                armorStat.innerText = Math.floor(Math.random() * 100) + "% ERR";
+                armorBar.style.width = Math.random() * 100 + "%";
+                armorBar.style.backgroundColor = "#ff00aa";
+            } else {
+                systemStatus.classList.remove('glitch-text');
+                armorStat.innerText = "100%";
+                armorBar.style.width = "100%";
+                armorBar.style.backgroundColor = "#00f0ff";
+            }
+
             // --- HUD GLITCH & SHAKE ---
+            const uiWep = document.getElementById('weapon-ui');
+            const uiRad = document.getElementById('radar-container');
+            const uiComp = document.getElementById('compass-container');
+            const uiSys = document.getElementById('system-status');
+
             if (shakeIntensity > 1.5) {
                 const gx = (Math.random() - 0.5) * shakeIntensity * 4;
                 const gy = (Math.random() - 0.5) * shakeIntensity * 4;
-                document.getElementById('weapon-ui').style.transform = `translate(${gx}px, ${gy}px)`;
-                document.getElementById('radar-container').style.transform = `translate(${-gx}px, ${gy}px)`;
-                document.getElementById('compass-container').style.transform = `translateX(-50%) translate(${gx}px, 0)`;
+                if(uiWep) uiWep.style.transform = `translate(${gx}px, ${gy}px)`;
+                if(uiRad) uiRad.style.transform = `translate(${-gx}px, ${gy}px)`;
+                if(uiComp) uiComp.style.transform = `translateX(-50%) translate(${gx}px, 0)`;
+                if(uiSys) uiSys.style.transform = `translate(${gx}px, ${-gy}px)`;
                 if (Math.random() > 0.9) {
-                    document.getElementById('glitch-overlay').style.opacity = 0.2;
-                    setTimeout(() => document.getElementById('glitch-overlay').style.opacity = 0, 50);
+                    const glitch = document.getElementById('glitch-overlay');
+                    if(glitch) glitch.style.opacity = 0.2;
+                    setTimeout(() => { if(glitch) glitch.style.opacity = 0; }, 50);
                 }
             } else {
-                document.getElementById('weapon-ui').style.transform = '';
-                document.getElementById('radar-container').style.transform = '';
-                document.getElementById('compass-container').style.transform = 'translateX(-50%)';
+                if(uiWep) uiWep.style.transform = '';
+                if(uiRad) uiRad.style.transform = '';
+                if(uiComp) uiComp.style.transform = 'translateX(-50%)';
+                if(uiSys) uiSys.style.transform = '';
             }
 
             // --- PRÄZISE FADENKREUZ-PROJEKTION ---

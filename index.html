@@ -587,26 +587,36 @@
 
             const time = Date.now() * 0.0005;
             const tempMatrix = new THREE.Matrix4();
-            const tempPos = new THREE.Vector3();
             const tempQuat = new THREE.Quaternion();
             const tempScale = new THREE.Vector3(1, 1, 1);
             const lookTarget = new THREE.Vector3();
 
             skyShips.forEach(ship => {
-                const t = time * 0.3 + ship.phase;
-                const radius = 800 + Math.sin(t * 0.4) * 300;
+                const s = ship.seed * 100;
+                const t = time * (0.2 + ship.seed * 0.2) + ship.phase;
 
-                const targetX = Math.cos(t) * radius + Math.sin(t * 2.1) * 200;
-                const targetZ = Math.sin(t * 0.9) * radius + Math.cos(t * 1.5) * 200;
-                const targetY = 300 + Math.sin(t * 0.8) * 150;
+                // Völlig entkoppelte 3D Flugbahnen
+                // X und Z decken ein riesiges Feld ab, Y variiert stark in der Höhe
+                const targetX = Math.sin(t * 0.7 + s) * 1200 + Math.cos(t * 0.3) * 400;
+                const targetZ = Math.cos(t * 0.5 + s) * 1200 + Math.sin(t * 0.4) * 400;
+                const targetY = 150 + (Math.sin(t * 0.4 + s * 2) * 0.5 + 0.5) * 600 + Math.sin(t * 1.5) * 50;
 
                 const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
-                ship.velocity.lerp(targetPos.sub(ship.position).normalize().multiplyScalar(2.0), 0.02);
+
+                // Realistischere Trägheit: Schiffe "jagen" ihren Zielpunkt
+                const steer = targetPos.sub(ship.position).normalize().multiplyScalar(2.5);
+                ship.velocity.lerp(steer, 0.015);
                 ship.position.add(ship.velocity);
 
+                // Ausrichtung & "In die Kurve legen" (Banking)
                 lookTarget.copy(ship.position).add(ship.velocity);
                 tempMatrix.lookAt(ship.position, lookTarget, THREE.Object3D.DefaultUp);
                 tempQuat.setFromRotationMatrix(tempMatrix);
+
+                // Zusätzliches Rollen basierend auf Kurvenstärke
+                const sideSteer = Math.sin(t * 1.2) * 0.5;
+                const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), sideSteer);
+                tempQuat.multiply(rollingQuat);
 
                 tempMatrix.compose(ship.position, tempQuat, tempScale);
                 if (ship.type === 'ufo') {
@@ -619,29 +629,27 @@
             ufoInstancedMesh.instanceMatrix.needsUpdate = true;
             planeInstancedMesh.instanceMatrix.needsUpdate = true;
 
-            // Tracer Update & Combat Logic
+            // Combat Logic (Verbessert: Schießen über größere Distanzen am ganzen Himmel)
             skyTracers.forEach(tracer => {
                 if (tracer.life <= 0) {
-                    if (Math.random() > 0.94) {
+                    if (Math.random() > 0.92) {
                         const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
-                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 600);
+                        // Suche einen Gegner irgendwo im Luftraum
+                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 800);
                         if (target) {
                             tracer.mesh.geometry.setFromPoints([shooter.position, target.position]);
                             tracer.mesh.material.opacity = 1.0;
                             tracer.mesh.material.color.set(shooter.type === 'ufo' ? 0x00f0ff : 0xff00aa);
-                            tracer.life = 20;
+                            tracer.life = 25;
                         }
                     }
                 } else {
                     tracer.life--;
-                    tracer.mesh.material.opacity *= 0.9;
+                    tracer.mesh.material.opacity *= 0.92;
                 }
             });
 
-            // Ambient Flak Explosionen
-            if (Math.random() > 0.98) {
-                spawnAmbientFlak();
-            }
+            if (Math.random() > 0.97) spawnAmbientFlak();
         }
 
         function spawnAmbientFlak() {

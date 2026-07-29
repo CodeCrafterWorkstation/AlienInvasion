@@ -251,7 +251,9 @@
         let playerYaw = 0;
 
         let mgHeat = 0;
-        let lockQuality = 1.0;                          
+        let trackOffset = 0;
+        const trackSegments = [];
+        let lockQuality = 1.0;
 
         const keys = { w: false, a: false, s: false, d: false };
         const prevGamepadButtons = {};
@@ -1054,10 +1056,18 @@
         }
         respawnOrb();
 
-        function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15) {
+        function createGlowComponent(geometry, lineColor = 0x00f0ff, fillColor = 0x020a15, wireframe = false, opacity = 1.0) {
             const group = new THREE.Group();
-            group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: fillColor, transparent: true, opacity: 0.9 })));
-            group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: lineColor, linewidth: 2.2 })));
+            group.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+                color: fillColor,
+                transparent: opacity < 1.0,
+                opacity: opacity,
+                wireframe: wireframe
+            })));
+            group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({
+                color: lineColor,
+                linewidth: 4.0 // Noch dickere Linien für maximale Präsenz
+            })));
             return group;
         }
 
@@ -1079,19 +1089,45 @@
         exhaust.position.set(0, 1.3, 3.2);
         gepardGroup.add(exhaust);
 
+        // Seitenschürzen (Armor Skirts) - Verleihen dem Panzer mehr Masse
+        const skirtGeo = new THREE.BoxGeometry(0.1, 0.9, 6.2);
+        const leftSkirt = createGlowComponent(skirtGeo, 0x00f0ff, 0x020a15);
+        leftSkirt.position.set(-2.6, 0.9, 0);
+        gepardGroup.add(leftSkirt);
+        const rightSkirt = createGlowComponent(skirtGeo, 0x00f0ff, 0x020a15);
+        rightSkirt.position.set(2.6, 0.9, 0);
+        gepardGroup.add(rightSkirt);
+
         // --- Ketten & Laufwerk ---
         function createTrack(side) {
             const trackGroup = new THREE.Group();
-            const trackBase = createGlowComponent(new THREE.BoxGeometry(0.95, 1.0, 6.4), 0x00f0ff, 0x050505);
-            trackGroup.add(trackBase);
+
+            // Innerer "Kern" der Kette - Schlanker gemacht
+            const coreGeo = new THREE.BoxGeometry(0.9, 0.72, 6.3);
+            const trackCore = createGlowComponent(coreGeo, 0x0088ff, 0x050a10, false, 1.0);
+            trackGroup.add(trackCore);
+
+            // Kettenglieder (Segmente) - Filigraner gestaltet
+            const numSegments = 55;
+            const linkGeo = new THREE.BoxGeometry(1.05, 0.12, 0.32);
+            for (let i = 0; i < numSegments; i++) {
+                const seg = createGlowComponent(linkGeo, 0x00f0ff, 0x101a20, false, 1.0);
+                trackGroup.add(seg);
+                trackSegments.push({
+                    mesh: seg,
+                    index: i,
+                    side: side,
+                    total: numSegments
+                });
+            }
 
             // Laufräder
             const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.4, 12);
             for(let i = 0; i < 6; i++) {
                 const wheel = createGlowComponent(wheelGeo, 0x00f0ff, 0x020a15);
                 wheel.rotation.z = Math.PI / 2;
-                wheel.position.set(0, -0.1, -2.5 + i * 1.0);
-                wheel.userData.isWheel = true; // Markierung für die Animation
+                wheel.position.set(0, -0.05, -2.5 + i * 1.0);
+                wheel.userData.isWheel = true;
                 trackGroup.add(wheel);
             }
 
@@ -1652,10 +1688,50 @@
                 if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
                 gepardGroup.translateZ(-speed);
 
-                // Ketten & Radar Animation
+                // Ketten-Animation (Schlankerer Pfad)
+                trackOffset -= speed * 0.12;
+                const trackLen = 6.4;
+                const trackHeight = 0.82;
+
+                trackSegments.forEach(seg => {
+                    const progress = ((seg.index / seg.total) + trackOffset) % 1.0;
+                    const p = (progress < 0) ? 1.0 + progress : progress;
+
+                    let y = 0, z = 0, rotX = 0;
+                    const halfLen = trackLen * 0.46;
+                    const radius = trackHeight * 0.5;
+
+                    if (p < 0.4) { // Oben
+                        const localP = p / 0.4;
+                        z = -halfLen + localP * (halfLen * 2);
+                        y = radius;
+                        rotX = 0;
+                    } else if (p < 0.5) { // Kurve hinten
+                        const localP = (p - 0.4) / 0.1;
+                        const angle = localP * Math.PI;
+                        z = halfLen + Math.sin(angle) * radius;
+                        y = Math.cos(angle) * radius;
+                        rotX = angle;
+                    } else if (p < 0.9) { // Unten
+                        const localP = (p - 0.5) / 0.4;
+                        z = halfLen - localP * (halfLen * 2);
+                        y = -radius;
+                        rotX = Math.PI;
+                    } else { // Kurve vorne
+                        const localP = (p - 0.9) / 0.1;
+                        const angle = Math.PI + localP * Math.PI;
+                        z = -halfLen + Math.sin(angle) * radius;
+                        y = Math.cos(angle) * radius;
+                        rotX = angle;
+                    }
+
+                    seg.mesh.position.set(0, y, z);
+                    seg.mesh.rotation.x = rotX;
+                });
+
+                // Radar & Laufräder Animation
                 const t = Date.now() * 0.001;
                 gepardGroup.traverse(obj => {
-                    // Drehe Laufräder
                     if (obj.userData && obj.userData.isWheel) {
                         obj.rotation.x += speed * 2;
                     }

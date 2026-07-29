@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GLB Viewer - Multi Select</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #333;
+        }
+        #viewer-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #ui-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+            max-width: 320px;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+        }
+        h2 {
+            margin-top: 0;
+            margin-bottom: 10px;
+            font-size: 1.2rem;
+            color: #333;
+        }
+        input[type="file"] {
+            margin-bottom: 15px;
+            width: 100%;
+        }
+        
+        /* Toolbar für die Buttons */
+        #toolbar {
+            display: none; /* Wird erst eingeblendet, wenn ein Modell geladen ist */
+            gap: 5px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+        }
+        #toolbar button {
+            background: #eee;
+            border: 1px solid #ccc;
+            padding: 5px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8rem;
+        }
+        #toolbar button:hover {
+            background: #ddd;
+        }
+
+        #layer-list {
+            overflow-y: auto;
+            flex-grow: 1;
+            border-top: 1px solid #ccc;
+            padding-top: 10px;
+        }
+        
+        /* Das Design der einzelnen Ebenen in der Liste */
+        .layer-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 4px;
+            padding: 4px 6px;
+            font-size: 0.9rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+        .layer-item:hover {
+            background-color: #f0f0f0;
+        }
+        /* Wenn eine Ebene markiert (blau) ist */
+        .layer-item.selected {
+            background-color: #cce5ff;
+            border: 1px solid #b8daff;
+        }
+        
+        .layer-item input {
+            margin-right: 10px;
+            cursor: pointer;
+        }
+        .layer-item span {
+            word-break: break-all;
+            user-select: none; /* Verhindert, dass man beim Klicken versehentlich Text markiert */
+            flex-grow: 1;
+        }
+        #loading {
+            display: none;
+            color: #0066cc;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+    </style>
+    
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="ui-panel">
+        <h2>GLB Viewer</h2>
+        <input type="file" id="file-input" accept=".glb, .gltf">
+        <div id="loading">Modell wird geladen...</div>
+        
+        <!-- Die neuen Buttons -->
+        <div id="toolbar">
+            <button id="btn-select-all">Alle markieren</button>
+            <button id="btn-deselect-all">Markierung aufheben</button>
+            <button id="btn-toggle-vis" style="width: 100%; margin-top: 5px; background: #d4edda; border-color: #c3e6cb;">Alles Ein-/Ausblenden</button>
+        </div>
+
+        <div id="layer-list">
+            <em>Lade eine .glb Datei hoch, um die Ebenen zu sehen.</em>
+        </div>
+    </div>
+
+    <div id="viewer-container"></div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        // --- Szene, Kamera, Renderer ---
+        const container = document.getElementById('viewer-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#444444');
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 5, 10);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        container.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // --- Lichter ---
+        scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+        dirLight.position.set(5, 10, 7.5);
+        scene.add(dirLight);
+
+        // Globale Variablen für das Modell und die Liste aller Meshes
+        let currentModel = null;
+        let allMeshes = [];
+
+        // --- UI Elemente ---
+        const fileInput = document.getElementById('file-input');
+        const layerList = document.getElementById('layer-list');
+        const loadingIndicator = document.getElementById('loading');
+        const toolbar = document.getElementById('toolbar');
+
+        // --- Toolbar Button Logik ---
+        document.getElementById('btn-select-all').addEventListener('click', () => {
+            document.querySelectorAll('.layer-item').forEach(el => el.classList.add('selected'));
+        });
+        
+        document.getElementById('btn-deselect-all').addEventListener('click', () => {
+            document.querySelectorAll('.layer-item').forEach(el => el.classList.remove('selected'));
+        });
+
+        document.getElementById('btn-toggle-vis').addEventListener('click', () => {
+            // Schaut, ob das erste Mesh sichtbar ist, und kehrt diesen Zustand für alle um
+            if (allMeshes.length === 0) return;
+            const targetVisibility = !allMeshes[0].visible;
+            
+            allMeshes.forEach((mesh, index) => {
+                mesh.visible = targetVisibility;
+                // Checkboxen im Menü anpassen
+                const cb = document.querySelector(`input[data-index="${index}"]`);
+                if (cb) cb.checked = targetVisibility;
+            });
+        });
+
+        // --- Datei Upload ---
+        fileInput.addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            loadingIndicator.style.display = 'block';
+            layerList.innerHTML = '';
+            toolbar.style.display = 'none';
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                loadGLB(e.target.result);
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // --- GLB Laden ---
+        function loadGLB(buffer) {
+            const loader = new GLTFLoader();
+            loader.parse(buffer, '', function(gltf) {
+                if (currentModel) scene.remove(currentModel);
+
+                currentModel = gltf.scene;
+                scene.add(currentModel);
+                allMeshes = []; // Array zurücksetzen
+
+                // Kamera zentrieren
+                const box = new THREE.Box3().setFromObject(currentModel);
+                const center = box.getCenter(new THREE.Vector3());
+                const size = box.getSize(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z);
+                
+                camera.position.set(center.x, center.y + maxDim * 0.5, center.z + maxDim * 1.5);
+                controls.target.copy(center);
+                controls.update();
+
+                // Modell durchsuchen und Meshes in unser Array speichern
+                currentModel.traverse((child) => {
+                    if (child.isMesh) {
+                        allMeshes.push(child);
+                        createLayerCheckbox(child, allMeshes.length - 1);
+                    }
+                });
+
+                if (allMeshes.length === 0) {
+                    layerList.innerHTML = '<em>Keine ausblendbaren Meshes gefunden.</em>';
+                } else {
+                    toolbar.style.display = 'flex'; // Toolbar einblenden
+                }
+
+                loadingIndicator.style.display = 'none';
+            }, function (error) {
+                console.error(error);
+                loadingIndicator.style.display = 'none';
+                layerList.innerHTML = '<em style="color:red;">Fehler beim Laden.</em>';
+            });
+        }
+
+        // --- Checkbox & Multi-Select UI bauen ---
+        function createLayerCheckbox(mesh, index) {
+            const meshName = mesh.name ? mesh.name : `Ebene ${index + 1}`;
+
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'layer-item';
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = mesh.visible;
+            checkbox.dataset.index = index; // Wichtig: Damit wir wissen, welches Mesh gemeint ist
+
+            const label = document.createElement('span');
+            label.textContent = meshName;
+
+            // Klick auf die Zeile (aber nicht auf die Checkbox) markiert die Zeile blau
+            itemDiv.addEventListener('click', (e) => {
+                if (e.target !== checkbox) {
+                    itemDiv.classList.toggle('selected');
+                }
+            });
+
+            // Klick auf die Checkbox steuert die Sichtbarkeit
+            checkbox.addEventListener('change', (e) => {
+                const isChecked = e.target.checked;
+                
+                // Wenn DIESE Zeile blau markiert ist...
+                if (itemDiv.classList.contains('selected')) {
+                    // ...suchen wir alle markierten Zeilen
+                    const selectedItems = document.querySelectorAll('.layer-item.selected');
+                    
+                    // ...und wenden den neuen Zustand auf ALLE an
+                    selectedItems.forEach(item => {
+                        const cb = item.querySelector('input[type="checkbox"]');
+                        cb.checked = isChecked; // Haken im Menü anpassen
+                        allMeshes[cb.dataset.index].visible = isChecked; // 3D-Modell anpassen
+                    });
+                } else {
+                    // Wenn die Zeile nicht markiert ist, blenden wir nur diese einzelne aus/ein
+                    mesh.visible = isChecked;
+                }
+            });
+
+            itemDiv.appendChild(checkbox);
+            itemDiv.appendChild(label);
+            layerList.appendChild(itemDiv);
+        }
+
+        // --- Render Loop ---
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+    </script>
+</body>
+</html>

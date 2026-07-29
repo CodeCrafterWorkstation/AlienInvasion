@@ -426,6 +426,7 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
 
     <script>
         const CONFIG = {
@@ -470,9 +471,10 @@
         let lockQuality = 1.0;
 
         // --- Sky Battle Variablen ---
-        let skyBattleGroup;
+        let ufoInstancedMesh, planeInstancedMesh;
         const skyShips = [];
         const skyTracers = [];
+        const SHIP_COUNT_PER_SIDE = 50;
 
         const keys = { w: false, a: false, s: false, d: false };
         const prevGamepadButtons = {};
@@ -512,91 +514,146 @@
         }
 
         function initSkyBattle() {
-            skyBattleGroup = new THREE.Group();
-            scene.add(skyBattleGroup);
+            if (typeof THREE.BufferGeometryUtils === 'undefined') {
+                console.warn("BufferGeometryUtils not loaded yet, retrying...");
+                setTimeout(initSkyBattle, 100);
+                return;
+            }
 
-            const ufoGeo = new THREE.ConeGeometry(4, 8, 3);
-            const ufoMat = new THREE.MeshBasicMaterial({ color: 0xff00aa, wireframe: true });
+            // --- UFO MODELL (Instanced) ---
+            const diskGeom = new THREE.CylinderGeometry(4, 4, 1.2, 12);
+            const domeGeom = new THREE.SphereGeometry(2, 8, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+            domeGeom.translate(0, 0.6, 0);
+            const ringGeom = new THREE.TorusGeometry(5, 0.2, 8, 16);
+            ringGeom.rotateX(Math.PI/2);
 
-            const planeGeo = new THREE.BoxGeometry(6, 0.5, 1);
-            const wingGeo = new THREE.BoxGeometry(1, 0.2, 5);
-            const planeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, wireframe: true });
+            const ufoBaseGeom = THREE.BufferGeometryUtils.mergeBufferGeometries([diskGeom, domeGeom, ringGeom]);
+            const ufoMat = new THREE.MeshPhongMaterial({
+                color: 0x555555,
+                emissive: 0x00f0ff,
+                emissiveIntensity: 0.5,
+                shininess: 100
+            });
+            ufoInstancedMesh = new THREE.InstancedMesh(ufoBaseGeom, ufoMat, SHIP_COUNT_PER_SIDE);
+            ufoInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(ufoInstancedMesh);
 
-            // 50 UFOs und 50 Flugzeuge für massive Action
-            for (let i = 0; i < 100; i++) {
-                const isUfo = i < 50;
-                let ship;
-                if (isUfo) {
-                    ship = new THREE.Mesh(ufoGeo, ufoMat);
-                } else {
-                    ship = new THREE.Group();
-                    ship.add(new THREE.Mesh(planeGeo, planeMat), new THREE.Mesh(wingGeo, planeMat));
-                }
+            // --- FLUGZEUG MODELL (Instanced) ---
+            const bodyGeom = new THREE.BoxGeometry(1.5, 1.2, 8);
+            const wingGeom = new THREE.BoxGeometry(10, 0.2, 3);
+            const tailGeom = new THREE.BoxGeometry(3, 0.2, 1.5);
+            tailGeom.translate(0, 0.5, 3.5);
+            const planeBaseGeom = THREE.BufferGeometryUtils.mergeBufferGeometries([bodyGeom, wingGeom, tailGeom]);
+            const planeMat = new THREE.MeshPhongMaterial({
+                color: 0x334433,
+                emissive: 0xff00aa,
+                emissiveIntensity: 0.2,
+                shininess: 10
+            });
+            planeInstancedMesh = new THREE.InstancedMesh(planeBaseGeom, planeMat, SHIP_COUNT_PER_SIDE);
+            planeInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            scene.add(planeInstancedMesh);
 
-                ship.userData = {
+            for (let i = 0; i < SHIP_COUNT_PER_SIDE * 2; i++) {
+                const isUfo = i < SHIP_COUNT_PER_SIDE;
+                const ship = {
                     type: isUfo ? 'ufo' : 'plane',
-                    seed: Math.random() * 1000,
-                    phaseX: Math.random() * Math.PI * 2,
-                    phaseY: Math.random() * Math.PI * 2,
-                    phaseZ: Math.random() * Math.PI * 2,
-                    speed: 0.2 + Math.random() * 0.3,
-                    range: 800 + Math.random() * 600
+                    index: isUfo ? i : i - SHIP_COUNT_PER_SIDE,
+                    position: new THREE.Vector3(
+                        (Math.random() - 0.5) * 2500,
+                        250 + Math.random() * 400,
+                        (Math.random() - 0.5) * 2500
+                    ),
+                    velocity: new THREE.Vector3(),
+                    phase: Math.random() * Math.PI * 2,
+                    seed: Math.random(),
+                    lastFire: 0
                 };
-                skyBattleGroup.add(ship);
                 skyShips.push(ship);
             }
 
-            // Erhöhter Tracer-Pool für mehr Laser am Himmel
-            for (let i = 0; i < 40; i++) {
+            // Erhöhter Tracer-Pool
+            for (let i = 0; i < 60; i++) {
                 const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
                 const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
                 const line = new THREE.Line(lineGeo, lineMat);
-                skyBattleGroup.add(line);
+                scene.add(line);
                 skyTracers.push({ mesh: line, life: 0 });
             }
         }
 
         function updateSkyBattle() {
+            if (!ufoInstancedMesh || !planeInstancedMesh) return;
+
             const time = Date.now() * 0.0005;
+            const tempMatrix = new THREE.Matrix4();
+            const tempPos = new THREE.Vector3();
+            const tempQuat = new THREE.Quaternion();
+            const tempScale = new THREE.Vector3(1, 1, 1);
+            const lookTarget = new THREE.Vector3();
 
             skyShips.forEach(ship => {
-                const d = ship.userData;
-                const t = time * d.speed + d.seed;
+                const t = time * 0.3 + ship.phase;
+                const radius = 800 + Math.sin(t * 0.4) * 300;
 
-                // Kreuz und Quer Flugbahnen durch überlagerte Sinuswellen
-                const oldPos = ship.position.clone();
-                ship.position.x = Math.sin(t * 0.7 + d.phaseX) * d.range;
-                ship.position.z = Math.cos(t * 0.5 + d.phaseZ) * d.range;
-                ship.position.y = 200 + Math.sin(t * 1.1 + d.phaseY) * 200;
+                const targetX = Math.cos(t) * radius + Math.sin(t * 2.1) * 200;
+                const targetZ = Math.sin(t * 0.9) * radius + Math.cos(t * 1.5) * 200;
+                const targetY = 300 + Math.sin(t * 0.8) * 150;
 
-                // Ausrichtung in Bewegungsrichtung
-                ship.lookAt(ship.position.clone().add(ship.position.clone().sub(oldPos)));
-                if (d.type === 'ufo') ship.rotation.z += 0.2;
+                const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
+                ship.velocity.lerp(targetPos.sub(ship.position).normalize().multiplyScalar(2.0), 0.02);
+                ship.position.add(ship.velocity);
+
+                lookTarget.copy(ship.position).add(ship.velocity);
+                tempMatrix.lookAt(ship.position, lookTarget, THREE.Object3D.DefaultUp);
+                tempQuat.setFromRotationMatrix(tempMatrix);
+
+                tempMatrix.compose(ship.position, tempQuat, tempScale);
+                if (ship.type === 'ufo') {
+                    ufoInstancedMesh.setMatrixAt(ship.index, tempMatrix);
+                } else {
+                    planeInstancedMesh.setMatrixAt(ship.index, tempMatrix);
+                }
             });
 
-            // Aggressives Feuerleitsystem
+            ufoInstancedMesh.instanceMatrix.needsUpdate = true;
+            planeInstancedMesh.instanceMatrix.needsUpdate = true;
+
+            // Tracer Update & Combat Logic
             skyTracers.forEach(tracer => {
                 if (tracer.life <= 0) {
-                    if (Math.random() > 0.90) { // Höhere Chance zu schießen
+                    if (Math.random() > 0.94) {
                         const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
-                        // Suche einen Gegner der anderen Fraktion
-                        const target = skyShips.find(s =>
-                            s.userData.type !== shooter.userData.type &&
-                            s.position.distanceTo(shooter.position) < 500
-                        );
-
+                        const target = skyShips.find(s => s.type !== shooter.type && s.position.distanceTo(shooter.position) < 600);
                         if (target) {
                             tracer.mesh.geometry.setFromPoints([shooter.position, target.position]);
                             tracer.mesh.material.opacity = 1.0;
-                            tracer.mesh.material.color.set(shooter.userData.type === 'ufo' ? 0xff00aa : 0x00f0ff);
-                            tracer.life = 15;
+                            tracer.mesh.material.color.set(shooter.type === 'ufo' ? 0x00f0ff : 0xff00aa);
+                            tracer.life = 20;
                         }
                     }
                 } else {
                     tracer.life--;
-                    tracer.mesh.material.opacity *= 0.85;
+                    tracer.mesh.material.opacity *= 0.9;
                 }
             });
+
+            // Ambient Flak Explosionen
+            if (Math.random() > 0.98) {
+                spawnAmbientFlak();
+            }
+        }
+
+        function spawnAmbientFlak() {
+            const pos = new THREE.Vector3(
+                (Math.random() - 0.5) * 2000,
+                300 + Math.random() * 500,
+                (Math.random() - 0.5) * 2000
+            );
+            const flash = new THREE.PointLight(Math.random() > 0.5 ? 0xffaa00 : 0x00ffff, 20, 100);
+            flash.position.copy(pos);
+            scene.add(flash);
+            setTimeout(() => scene.remove(flash), 150);
         }
 
         function getShell() {
@@ -1633,8 +1690,11 @@
         bunkerGroup.add(arch);
 
         initPools();
-        initSkyBattle();
-        initSkyBattle();
+        try {
+            initSkyBattle();
+        } catch (e) {
+            console.error("Sky Battle Init Failed:", e);
+        }
 
         const canvas = renderer.domElement;
         canvas.addEventListener('click', () => {
@@ -1886,10 +1946,13 @@
 
         function animate() {
             requestAnimationFrame(animate);
-            updateSkyBattle();
-            updateSkyBattle();
-
-            updateSkyBattle();
+            if (typeof updateSkyBattle === 'function') {
+                try {
+                    updateSkyBattle();
+                } catch (e) {
+                    console.error("Sky Battle Update Error:", e);
+                }
+            }
 
             // Zitadellen-Animation
             if (typeof energyPillar !== 'undefined') {
@@ -2166,7 +2229,7 @@
                         blip.style.position = 'absolute';
                         blip.style.width = '2px';
                         blip.style.height = '2px';
-                        blip.style.background = ship.userData.type === 'ufo' ? '#ff00aa' : '#00f0ff';
+                        blip.style.background = ship.type === 'ufo' ? '#ff00aa' : '#00f0ff';
                         blip.style.left = (60 + (srx / 1200) * 55) + 'px';
                         blip.style.top = (60 + (srz / 1200) * 55) + 'px';
                         blip.style.opacity = '0.6';

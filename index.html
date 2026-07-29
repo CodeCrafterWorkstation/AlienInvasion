@@ -143,6 +143,42 @@
             opacity: 0.6;
         }
         /* --- Neue HUD Elemente --- */
+        #radar-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 120px;
+            height: 120px;
+            border: 1px solid #00f0ff;
+            border-radius: 50%;
+            background: rgba(0, 20, 30, 0.6);
+            z-index: 100;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+        }
+        #radar-sweep {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 50%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #00f0ff);
+            transform-origin: left center;
+            animation: radar-spin 2s linear infinite;
+        }
+        @keyframes radar-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        #radar-blip {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: #ff00aa;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #ff00aa;
+            display: none;
+        }
         #compass-container {
             position: absolute;
             top: 20px;
@@ -257,6 +293,11 @@
     <div id="glitch-overlay"></div>
     <div id="warning-text">⚠️ CRITICAL IMPACT ⚠️</div>
 
+    <div id="radar-container">
+        <div id="radar-sweep"></div>
+        <div id="radar-blip"></div>
+    </div>
+
     <div id="info">KLICKEN ZUM AKTIVIEREN | WASD / Stick: Fahren | MAUS / Stick: Zielen | 1/2 / Y: Waffe | F / B: Ein‑/Aussteigen</div>
 
     <div id="weapon-ui">
@@ -357,9 +398,15 @@
         let playerYaw = 0;
 
         let mgHeat = 0;
-        let trackOffset = 0;
+        let trackOffsetL = 0;
+        let trackOffsetR = 0;
         const trackSegments = [];
         let lockQuality = 1.0;
+
+        // --- Sky Battle Variablen ---
+        let skyBattleGroup;
+        const skyShips = [];
+        const skyTracers = [];
 
         const keys = { w: false, a: false, s: false, d: false };
         const prevGamepadButtons = {};
@@ -396,6 +443,103 @@
                 scene.add(mesh);
                 sparkPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false, type: 'default' });
             }
+        }
+
+        function initSkyBattle() {
+            skyBattleGroup = new THREE.Group();
+            scene.add(skyBattleGroup);
+
+            const ufoGeo = new THREE.ConeGeometry(4, 8, 3); // Dreieckig
+            const ufoMat = new THREE.MeshBasicMaterial({ color: 0xff00aa, wireframe: true });
+
+            const planeGeo = new THREE.BoxGeometry(6, 0.5, 1);
+            const wingGeo = new THREE.BoxGeometry(1, 0.2, 5);
+            const planeMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, wireframe: true });
+
+            // 40 UFOs erstellen
+            for (let i = 0; i < 40; i++) {
+                const ufo = new THREE.Mesh(ufoGeo, ufoMat);
+                ufo.userData = {
+                    angle: Math.random() * Math.PI * 2,
+                    radius: 800 + Math.random() * 400,
+                    height: 300 + Math.random() * 200,
+                    speed: 0.002 + Math.random() * 0.003,
+                    type: 'ufo'
+                };
+                skyBattleGroup.add(ufo);
+                skyShips.push(ufo);
+            }
+
+            // 40 Flugzeuge erstellen
+            for (let i = 0; i < 40; i++) {
+                const plane = new THREE.Group();
+                const body = new THREE.Mesh(planeGeo, planeMat);
+                const wings = new THREE.Mesh(wingGeo, planeMat);
+                plane.add(body, wings);
+
+                plane.userData = {
+                    angle: Math.random() * Math.PI * 2,
+                    radius: 700 + Math.random() * 500,
+                    height: 250 + Math.random() * 150,
+                    speed: 0.004 + Math.random() * 0.004,
+                    type: 'plane'
+                };
+                skyBattleGroup.add(plane);
+                skyShips.push(plane);
+            }
+
+            // Tracer Pool (Laserstrahlen im Himmel)
+            for (let i = 0; i < 15; i++) {
+                const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,10)]);
+                const line = new THREE.Line(lineGeo, lineMat);
+                skyBattleGroup.add(line);
+                skyTracers.push({ mesh: line, life: 0 });
+            }
+        }
+
+        function updateSkyBattle() {
+            const time = Date.now() * 0.001;
+
+            skyShips.forEach(ship => {
+                const d = ship.userData;
+                d.angle += d.speed;
+
+                // Flugbahn
+                ship.position.x = Math.cos(d.angle) * d.radius;
+                ship.position.z = Math.sin(d.angle) * d.radius;
+                ship.position.y = d.height + Math.sin(d.angle * 2) * 50;
+
+                // Ausrichtung in Flugrichtung
+                ship.lookAt(
+                    Math.cos(d.angle + 0.1) * d.radius,
+                    d.height + Math.sin((d.angle + 0.1) * 2) * 50,
+                    Math.sin(d.angle + 0.1) * d.radius
+                );
+
+                // UFOs zusätzlich rotieren lassen
+                if (d.type === 'ufo') ship.rotation.z += 0.1;
+            });
+
+            // Zufällige Laser-Blitze
+            skyTracers.forEach(tracer => {
+                if (tracer.life <= 0) {
+                    if (Math.random() > 0.98) {
+                        const shooter = skyShips[Math.floor(Math.random() * skyShips.length)];
+                        const target = skyShips[Math.floor(Math.random() * skyShips.length)];
+
+                        if (shooter !== target && shooter.position.distanceTo(target.position) < 400) {
+                            tracer.mesh.geometry.setFromPoints([shooter.position, target.position]);
+                            tracer.mesh.material.opacity = 1.0;
+                            tracer.mesh.material.color.set(shooter.userData.type === 'ufo' ? 0xff00aa : 0x00f0ff);
+                            tracer.life = 10;
+                        }
+                    }
+                } else {
+                    tracer.life--;
+                    tracer.mesh.material.opacity *= 0.8;
+                }
+            });
         }
 
         function getShell() {
@@ -479,8 +623,7 @@
         }
 
         function initContinuousAudio() {
-            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (!audioCtx) return;
             const now = audioCtx.currentTime;
 
             masterReverb = audioCtx.createConvolver();
@@ -1234,6 +1377,7 @@
                 wheel.rotation.z = Math.PI / 2;
                 wheel.position.set(0, -0.05, -2.5 + i * 1.0);
                 wheel.userData.isWheel = true;
+                wheel.userData.side = (side === -1) ? 'left' : 'right';
                 trackGroup.add(wheel);
             }
 
@@ -1432,6 +1576,8 @@
         bunkerGroup.add(arch);
 
         initPools();
+        initSkyBattle();
+        initSkyBattle();
 
         const canvas = renderer.domElement;
         canvas.addEventListener('click', () => {
@@ -1683,6 +1829,10 @@
 
         function animate() {
             requestAnimationFrame(animate);
+            updateSkyBattle();
+            updateSkyBattle();
+
+            updateSkyBattle();
 
             // Zitadellen-Animation
             if (typeof energyPillar !== 'undefined') {
@@ -1794,13 +1944,16 @@
                 if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
                 gepardGroup.translateZ(-speed);
 
-                // Ketten-Animation (Schlankerer Pfad)
-                trackOffset -= speed * 0.12;
+                // Ketten-Animation (Differenziallenkung)
+                trackOffsetL -= (speed + turnVelocity * 2.0) * 0.12;
+                trackOffsetR -= (speed - turnVelocity * 2.0) * 0.12;
+
                 const trackLen = 6.4;
                 const trackHeight = 0.82;
 
                 trackSegments.forEach(seg => {
-                    const progress = ((seg.index / seg.total) + trackOffset) % 1.0;
+                    const offset = (seg.side === 'left') ? trackOffsetL : trackOffsetR;
+                    const progress = ((seg.index / seg.total) + offset) % 1.0;
                     const p = (progress < 0) ? 1.0 + progress : progress;
 
                     let y = 0, z = 0, rotX = 0;
@@ -1839,7 +1992,8 @@
                 const t = Date.now() * 0.001;
                 gepardGroup.traverse(obj => {
                     if (obj.userData && obj.userData.isWheel) {
-                        obj.rotation.x += speed * 2;
+                        const wheelSpeed = (obj.userData.side === 'left') ? (speed + turnVelocity * 2.0) : (speed - turnVelocity * 2.0);
+                        obj.rotation.x += wheelSpeed * 2;
                     }
                 });
 
@@ -1910,10 +2064,46 @@
             const speedKmh = Math.abs(speed * 120).toFixed(1);
             document.getElementById('speedometer').innerText = `${speedKmh} KM/H`;
 
-            // 4. Distanz zum Ziel
-            if (typeof enemyOrb !== 'undefined' && enemyOrb) {
-                const dist = gepardGroup.position.distanceTo(enemyOrb.position);
+            // 4. Distanz zum Ziel & Radar
+            if (typeof ufoPrototype !== 'undefined' && ufoPrototype) {
+                const dist = gepardGroup.position.distanceTo(ufoPrototype.position);
                 document.getElementById('target-dist').innerText = `RNG: ${dist.toFixed(1)}m`;
+
+                // Radar Logik
+                const radarBlip = document.getElementById('radar-blip');
+                const relPos = ufoPrototype.position.clone().sub(gepardGroup.position);
+                // In lokale Panzer-Koordinaten umrechnen (Y-Rotation)
+                const angle = -gepardGroup.rotation.y;
+                const rx = relPos.x * Math.cos(angle) - relPos.z * Math.sin(angle);
+                const rz = relPos.x * Math.sin(angle) + relPos.z * Math.cos(angle);
+
+                const radarRange = 1000;
+                if (relPos.length() < radarRange) {
+                    const bx = 60 + (rx / radarRange) * 55;
+                    const bz = 60 + (rz / radarRange) * 55;
+                    radarBlip.style.display = 'block';
+                    radarBlip.style.left = `${bx}px`;
+                    radarBlip.style.top = `${bz}px`;
+                } else {
+                    radarBlip.style.display = 'none';
+                }
+            }
+
+            // --- HUD GLITCH & SHAKE ---
+            if (shakeIntensity > 1.5) {
+                const gx = (Math.random() - 0.5) * shakeIntensity * 4;
+                const gy = (Math.random() - 0.5) * shakeIntensity * 4;
+                document.getElementById('weapon-ui').style.transform = `translate(${gx}px, ${gy}px)`;
+                document.getElementById('radar-container').style.transform = `translate(${-gx}px, ${gy}px)`;
+                document.getElementById('compass-container').style.transform = `translateX(-50%) translate(${gx}px, 0)`;
+                if (Math.random() > 0.9) {
+                    document.getElementById('glitch-overlay').style.opacity = 0.2;
+                    setTimeout(() => document.getElementById('glitch-overlay').style.opacity = 0, 50);
+                }
+            } else {
+                document.getElementById('weapon-ui').style.transform = '';
+                document.getElementById('radar-container').style.transform = '';
+                document.getElementById('compass-container').style.transform = 'translateX(-50%)';
             }
 
             // --- PRÄZISE FADENKREUZ-PROJEKTION ---

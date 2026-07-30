@@ -213,6 +213,18 @@
             pointer-events: none;
             box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
         }
+        #score-display {
+            position: absolute;
+            top: 150px;
+            right: 20px;
+            color: #ff00aa;
+            font-family: monospace;
+            font-size: 20px;
+            text-align: right;
+            text-shadow: 0 0 10px #ff00aa;
+            pointer-events: none;
+            z-index: 10;
+        }
         .status-item {
             margin-bottom: 8px;
         }
@@ -341,7 +353,8 @@
 
     <div id="game-over-overlay" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 100; flex-direction: column; align-items: center; justify-content: center; color: #ff0055; text-shadow: 0 0 20px #ff0055; font-family: monospace;">
         <h1 style="font-size: 64px; margin-bottom: 20px;">UNIT DESTROYED</h1>
-        <p style="font-size: 24px; color: #00f0ff; margin-bottom: 40px; text-shadow: 0 0 10px #00f0ff;">CONNECTION TO GEPARD-UNIT LOST</p>
+        <p style="font-size: 24px; color: #00f0ff; margin-bottom: 10px; text-shadow: 0 0 10px #00f0ff;">CONNECTION TO GEPARD-UNIT LOST</p>
+        <p id="final-score" style="font-size: 32px; color: #ff00aa; margin-bottom: 40px; text-shadow: 0 0 15px #ff00aa;">UFOs ELIMINATED: 0</p>
         <button id="restart-btn" style="background: transparent; border: 2px solid #00f0ff; color: #00f0ff; padding: 15px 40px; font-family: monospace; font-size: 20px; cursor: pointer; text-shadow: 0 0 10px #00f0ff; box-shadow: 0 0 15px rgba(0, 240, 255, 0.3); transition: 0.3s;">REINITIALIZE SYSTEMS</button>
     </div>
 
@@ -356,6 +369,8 @@
         <div id="radar-blip"></div>
         <!-- Dynamische Blips werden hier per JS eingefügt -->
     </div>
+
+    <div id="score-display">UFOs DOWN: 0</div>
 
     <div id="system-status">
         <div class="status-item">
@@ -439,6 +454,7 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 
     <script>
         const CONFIG = {
@@ -477,6 +493,7 @@
         let playerYaw = 0;
         let armorHealth = 100;
         let isGameOver = false;
+        let ufoKills = 0;
 
         let mgHeat = 0;
         let trackOffsetL = 0;
@@ -499,10 +516,24 @@
         let orbTime = 0;
         const shellPool = [];
         const sparkPool = [];
-        const MAX_SHELLS = 80;
-        const MAX_SPARKS = 500;
+        const radarBlipPool = [];
+        const miniOrbPool = [];
+        const bulletPool = [];
+        const MAX_SHELLS = 100;
+        const MAX_SPARKS = 1500;
+        const MAX_MINI_ORBS = 100;
+        const MAX_BULLETS = 200;
 
         function initPools() {
+            // Bullet Pool
+            const bGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+            for (let i = 0; i < MAX_BULLETS; i++) {
+                const mesh = new THREE.Mesh(bGeo, new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+                mesh.visible = false;
+                scene.add(mesh);
+                bulletPool.push({ mesh, velocity: new THREE.Vector3(), life: 0, active: false });
+            }
+            // Shell Pool
             for (let i = 0; i < MAX_SHELLS; i++) {
                 const geo = new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6);
                 const mat = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
@@ -511,8 +542,8 @@
                 scene.add(mesh);
                 shellPool.push({ mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), life: 0, active: false });
             }
+            // Spark Pool
             for (let i = 0; i < MAX_SPARKS; i++) {
-                // Icosahedron instead of Box for a rounder, more organic cloud look
                 const geo = new THREE.IcosahedronGeometry(0.1, 1);
                 const mat = new THREE.MeshBasicMaterial({
                     color: 0x00ffff,
@@ -525,6 +556,66 @@
                 scene.add(mesh);
                 sparkPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false, type: 'default' });
             }
+            // Mini Orb Pool
+            const orbGeo = new THREE.SphereGeometry(0.8, 12, 12);
+            for (let i = 0; i < MAX_MINI_ORBS; i++) {
+                const mat = new THREE.MeshStandardMaterial({
+                    color: 0x00f0ff,
+                    metalness: 0.9,
+                    roughness: 0.1,
+                    emissive: 0x004466
+                });
+                const mesh = new THREE.Mesh(orbGeo, mat);
+                mesh.visible = false;
+                scene.add(mesh);
+                miniOrbPool.push({ mesh, vel: new THREE.Vector3(), life: 0, active: false, isHeal: false, shot: false });
+            }
+
+            const radarContainer = document.getElementById('radar-container');
+            for (let i = 0; i < 64; i++) {
+                const blip = document.createElement('div');
+                blip.className = 'sky-blip';
+                blip.style.position = 'absolute';
+                blip.style.width = '3px';
+                blip.style.height = '3px';
+                blip.style.borderRadius = '50%';
+                blip.style.display = 'none';
+                blip.style.zIndex = '101';
+                blip.style.boxShadow = '0 0 4px #00f0ff';
+                radarContainer.appendChild(blip);
+                radarBlipPool.push(blip);
+            }
+        }
+
+        function getBullet() {
+            for (let b of bulletPool) {
+                if (!b.active) {
+                    b.active = true;
+                    b.mesh.visible = true;
+                    return b;
+                }
+            }
+            return null;
+        }
+
+        function initAssets() {
+            const loader = new THREE.GLTFLoader();
+            const assets = ['low_poly_flakpanzer_gepard.glb', 'gepard.glb'];
+            let loadedCount = 0;
+
+            assets.forEach(path => {
+                loader.load(path, (gltf) => {
+                    console.log(`Asset ${path} loaded successfully`);
+                    loadedCount++;
+                    if (loadedCount === 1) {
+                        const statusEl = document.getElementById('init-status');
+                        statusEl.innerText += " + GLB";
+                        statusEl.style.color = "#00f0ff";
+                    }
+                }, undefined, (err) => {
+                    console.warn(`Optional asset ${path} not found or failed to load. Using procedural fallback.`);
+                });
+            });
         }
 
         function initSkyBattle() {
@@ -603,6 +694,7 @@
                     const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
                     const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,1)]);
                     const line = new THREE.Line(lineGeo, lineMat);
+                    line.visible = false;
                     scene.add(line);
                     skyTracers.push({ mesh: line, life: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3() });
                 }
@@ -611,10 +703,24 @@
             }
         }
 
+        let skyTracerIdx = 0;
+        function getSkyTracer() {
+            for (let i = 0; i < skyTracers.length; i++) {
+                const idx = (skyTracerIdx + i) % skyTracers.length;
+                if (skyTracers[idx].life <= 0) {
+                    skyTracerIdx = (idx + 1) % skyTracers.length;
+                    return skyTracers[idx];
+                }
+            }
+            return null;
+        }
+
+        let lastFlyByTime = 0;
         function updateSkyBattle() {
             if (!ufoInstancedMesh || !planeInstancedMesh) return;
 
             const time = Date.now() * 0.0005;
+            const nowMs = Date.now();
             const tempMatrix = new THREE.Matrix4();
             const tempQuat = new THREE.Quaternion();
             const tempScale = new THREE.Vector3(1, 1, 1);
@@ -662,8 +768,11 @@
 
                 const dist = ship.position.distanceTo(camera.position);
                 if (dist < 150) {
-                    if (Math.random() > 0.98 && typeof playFlyBy === 'function') {
-                        try { playFlyBy(ship.position, ship.velocity); } catch(e){}
+                    if (nowMs - lastFlyByTime > 1500 && Math.random() > 0.98 && typeof playFlyBy === 'function') {
+                        try {
+                            playFlyBy(ship.position, ship.velocity);
+                            lastFlyByTime = nowMs;
+                        } catch(e){}
                     }
                 }
             });
@@ -681,7 +790,7 @@
                         const enemies = skyShips.filter(s => s.type !== ship.type && s.position.distanceTo(ship.position) < 1200);
                         if (enemies.length > 0) {
                             const target = enemies[Math.floor(Math.random() * enemies.length)];
-                            const tracer = skyTracers.find(t => t.life <= 0);
+                            const tracer = getSkyTracer();
                             if (tracer) {
                                 tracer.isMG = (ship.type === 'plane');
                                 tracer.mesh.visible = true;
@@ -747,6 +856,12 @@
                         positions.needsUpdate = true;
                         // Flimmern
                         tracer.mesh.material.opacity = Math.random() > 0.1 ? 1.0 : 0.2;
+
+                        // Collision with player (Rare chance for immersion from sky battle)
+                        if (tracer.pos.distanceTo(camera.position) < 4.5 && Math.random() > 0.98) {
+                            triggerPlayerTakeHit();
+                            tracer.life = 0;
+                        }
                     } else {
                         // UFO-Laser Fading & Jitter
                         tracer.mesh.material.opacity *= 0.85;
@@ -1398,7 +1513,7 @@
         }
         document.getElementById('init-status').innerText = "COMPLETE";
 
-        scene.add(new THREE.GridHelper(600, 120, 0x004488, 0x001122));
+        scene.add(new THREE.GridHelper(5000, 200, 0x004488, 0x001122));
 
         (function createStarfield() {
             const starCount = 3000;
@@ -1456,30 +1571,49 @@
         }
 
         function spawnMiniOrbs(pos, impactVel, isHeal = false, count = 6) {
-            for (let i = 0; i < count; i++) {
-                const mat = new THREE.MeshStandardMaterial({
-                    color: isHeal ? 0x00ffaa : 0x00f0ff,
-                    metalness: 0.9,
-                    roughness: 0.1,
-                    emissive: isHeal ? 0x006644 : 0x004466
-                });
-                const mesh = new THREE.Mesh(new THREE.SphereGeometry(isHeal ? 0.5 : 0.8, 16, 16), mat);
-                // Mini-Orbs starten nah beieinander
-                mesh.position.copy(pos).add(new THREE.Vector3(
-                    (Math.random() - 0.5) * 2,
-                    (Math.random() - 0.5) * 2,
-                    (Math.random() - 0.5) * 2
-                ));
+            let spawned = 0;
+            for (let mo of miniOrbPool) {
+                if (spawned >= count) break;
+                if (!mo.active) {
+                    mo.active = true;
+                    mo.mesh.visible = true;
+                    mo.isHeal = isHeal;
+                    mo.shot = false;
+                    mo.life = 1000;
 
-                // Erben den Rückstoß-Impuls + kleine Eigenstreuung
-                const vel = impactVel.clone().add(new THREE.Vector3(
-                    (Math.random() - 0.5) * 0.5,
-                    (Math.random() - 0.5) * 0.5,
-                    (Math.random() - 0.5) * 0.5
-                ));
+                    mo.mesh.material.color.setHex(isHeal ? 0x00ffaa : 0x00f0ff);
+                    mo.mesh.material.emissive.setHex(isHeal ? 0x006644 : 0x004466);
+                    mo.mesh.scale.setScalar(isHeal ? 0.6 : 1.0);
 
-                scene.add(mesh);
-                miniOrbs.push({ mesh, vel, life: 1000, shot: false, isHeal: isHeal }); // Sehr hohe Lebensdauer
+                    mo.mesh.position.copy(pos).add(new THREE.Vector3(
+                        (Math.random() - 0.5) * 2,
+                        (Math.random() - 0.5) * 2,
+                        (Math.random() - 0.5) * 2
+                    ));
+
+                    mo.vel.copy(impactVel).add(new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.5,
+                        (Math.random() - 0.5) * 0.5,
+                        (Math.random() - 0.5) * 0.5
+                    ));
+
+                    miniOrbs.push(mo);
+                    spawned++;
+                }
+            }
+        }
+
+        function playShipExplosion(pos) {
+            if (typeof playSkyExplosion === 'function') playSkyExplosion(pos, false);
+            for (let i = 0; i < 20; i++) {
+                const sp = getSpark();
+                if (sp) {
+                    sp.mesh.position.copy(pos);
+                    sp.mesh.material.color.setHex(Math.random() > 0.5 ? 0xffaa00 : 0xff4400);
+                    sp.vel.set((Math.random() - 0.5) * 8.0, (Math.random() - 0.5) * 8.0, (Math.random() - 0.5) * 8.0);
+                    sp.life = 40 + Math.random() * 20;
+                    sp.mesh.scale.set(2, 2, 2);
+                }
             }
         }
 
@@ -1714,8 +1848,12 @@
 
         function showGameOver() {
             const overlay = document.getElementById('game-over-overlay');
+            const finalScoreEl = document.getElementById('final-score');
             if (overlay) {
                 overlay.style.display = 'flex';
+            }
+            if (finalScoreEl) {
+                finalScoreEl.innerText = `UFOs ELIMINATED: ${ufoKills}`;
             }
 
             isGameOver = true;
@@ -1739,10 +1877,20 @@
 
         document.getElementById('restart-btn').addEventListener('click', () => {
             armorHealth = 100;
+            ufoKills = 0;
+            document.getElementById('score-display').innerText = `UFOs DOWN: 0`;
             isGameOver = false;
             speed = 0;
             document.getElementById('game-over-overlay').style.display = 'none';
             gepardGroup.position.set(0, 0, 0);
+
+            // Clean up orbs
+            miniOrbs.forEach(mo => {
+                mo.active = false;
+                mo.mesh.visible = false;
+            });
+            miniOrbs.length = 0;
+
             respawnOrb();
 
             // Reset HUD
@@ -2046,9 +2194,55 @@
         arch.position.set(0, 10, bD/2 + 80);
         bunkerGroup.add(arch);
 
+        function initGroundDetails() {
+            const groundDetails = new THREE.Group();
+            scene.add(groundDetails);
+
+            // Craters
+            const craterGeo = new THREE.CircleGeometry(4, 16);
+            craterGeo.rotateX(-Math.PI / 2);
+            for (let i = 0; i < 150; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a, transparent: true, opacity: 0.8 });
+                const crater = new THREE.Mesh(craterGeo, mat);
+                crater.position.set((Math.random() - 0.5) * 5000, 0.02, (Math.random() - 0.5) * 5000);
+                crater.rotation.y = Math.random() * Math.PI * 2;
+                crater.scale.setScalar(0.5 + Math.random() * 2.5);
+                groundDetails.add(crater);
+            }
+
+            // Debris / Rubble
+            const debrisGeo = new THREE.BoxGeometry(1, 1, 1);
+            for (let i = 0; i < 300; i++) {
+                const mat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+                const mesh = new THREE.Mesh(debrisGeo, mat);
+                mesh.position.set((Math.random() - 0.5) * 5000, 0.2, (Math.random() - 0.5) * 5000);
+                mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+                mesh.scale.set(0.5 + Math.random(), 0.2 + Math.random() * 0.5, 0.5 + Math.random());
+                groundDetails.add(mesh);
+            }
+
+            // Neon Crystals / Shards
+            const shardGeo = new THREE.ConeGeometry(0.5, 2, 4);
+            for (let i = 0; i < 100; i++) {
+                const mat = new THREE.MeshStandardMaterial({
+                    color: 0x00ffff,
+                    emissive: 0x00ffff,
+                    emissiveIntensity: 0.5,
+                    transparent: true,
+                    opacity: 0.7
+                });
+                const mesh = new THREE.Mesh(shardGeo, mat);
+                mesh.position.set((Math.random() - 0.5) * 5000, 1.0, (Math.random() - 0.5) * 5000);
+                mesh.rotation.set(Math.random() * 0.5, Math.random() * Math.PI, Math.random() * 0.5);
+                groundDetails.add(mesh);
+            }
+        }
+
         initPools();
+        initAssets();
         try {
             initSkyBattle();
+            initGroundDetails();
         } catch (e) {
             console.error("Sky Battle Init Failed:", e);
         }
@@ -2229,13 +2423,17 @@
                 const gunPositions = [new THREE.Vector3(-1.4, 0.1, -4.5), new THREE.Vector3(1.4, 0.1, -4.5)];
                 const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(barrelPivot.getWorldQuaternion(new THREE.Quaternion()));
                 gunPositions.forEach(pos => {
-                    const worldPos = pos.applyMatrix4(barrelPivot.matrixWorld);
-                    const bulletMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.5, 8),
-                        new THREE.MeshBasicMaterial({ color: 0x00ffff }));
-                    bulletMesh.position.copy(worldPos);
-                    bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-                    scene.add(bulletMesh);
-                    bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(bulletSpeed), life: 100 });
+                    const b = getBullet();
+                    if (b) {
+                        const worldPos = pos.applyMatrix4(barrelPivot.matrixWorld);
+                        b.mesh.position.copy(worldPos);
+                        b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                        b.mesh.scale.set(0.1, 2.5, 0.1);
+                        b.mesh.material.color.set(0x00ffff);
+                        b.velocity.copy(dir).multiplyScalar(bulletSpeed);
+                        b.life = 100;
+                        bullets.push(b);
+                    }
                 });
 
             } else {
@@ -2266,14 +2464,17 @@
                 const isTracer = (shotCount % 4 === 0);
                 const bulletColor = isTracer ? 0xff00aa : 0x884466;
                 const bulletScale = isTracer ? 1.5 : 1.0;
-                const bulletMesh = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.03 * bulletScale, 0.03 * bulletScale, 1.4 * bulletScale, 6),
-                    new THREE.MeshBasicMaterial({ color: bulletColor })
-                );
-                bulletMesh.position.copy(worldPos);
-                bulletMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-                scene.add(bulletMesh);
-                bullets.push({ mesh: bulletMesh, velocity: dir.clone().multiplyScalar(10.0), life: 75 });
+
+                const b = getBullet();
+                if (b) {
+                    b.mesh.position.copy(worldPos);
+                    b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                    b.mesh.scale.set(0.03 * bulletScale, 1.4 * bulletScale, 0.03 * bulletScale);
+                    b.mesh.material.color.set(bulletColor);
+                    b.velocity.copy(dir).multiplyScalar(10.0);
+                    b.life = 75;
+                    bullets.push(b);
+                }
 
                 const shell = getShell();
                 shell.mesh.position.copy(worldPos);
@@ -2281,6 +2482,27 @@
                 shell.rotVel.set((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20);
                 shell.life = 60;
             }
+        }
+
+        function spawnTrackDust() {
+            if (Math.abs(speed) < 0.05) return;
+            const leftPos = new THREE.Vector3(-2.1, 0.1, 3.1).applyMatrix4(gepardGroup.matrixWorld);
+            const rightPos = new THREE.Vector3(2.1, 0.1, 3.1).applyMatrix4(gepardGroup.matrixWorld);
+
+            [leftPos, rightPos].forEach(pos => {
+                if (Math.random() > 0.3) {
+                    const s = getSpark();
+                    if (s) {
+                        s.type = 'dust';
+                        s.mesh.position.copy(pos);
+                        s.mesh.material.color.setHex(0x111111);
+                        s.mesh.material.opacity = 0.4;
+                        s.mesh.scale.setScalar(0.5 + Math.random());
+                        s.vel.set((Math.random() - 0.5) * 0.2, 0.05 + Math.random() * 0.1, (Math.random() - 0.5) * 0.2);
+                        s.life = 30 + Math.random() * 20;
+                    }
+                }
+            });
         }
 
         function createHitSparks(pos) {
@@ -2435,6 +2657,7 @@
                 if (isNaN(gepardGroup.rotation.y)) gepardGroup.rotation.y = 0;
 
                 gepardGroup.translateZ(-speed);
+                spawnTrackDust();
 
                 // Ketten-Animation (Differenziallenkung)
                 trackOffsetL -= (speed + turnVelocity * 2.0) * 0.12;
@@ -2558,8 +2781,8 @@
 
             // 4. Distanz zum Ziel & Radar
             const radarContainer = document.getElementById('radar-container');
-            const oldBlips = radarContainer.querySelectorAll('.sky-blip');
-            oldBlips.forEach(b => b.remove());
+            radarBlipPool.forEach(b => b.style.display = 'none');
+            let blipIdx = 0;
 
             if (typeof ufoPrototype !== 'undefined' && ufoPrototype) {
                 const dist = gepardGroup.position.distanceTo(ufoPrototype.position);
@@ -2584,10 +2807,10 @@
                 }
             }
 
-            // Sky Battle Blips auf Radar
+            // Sky Battle Blips auf Radar (Pooled)
             if (typeof skyShips !== 'undefined' && skyShips) {
                 skyShips.forEach((ship, index) => {
-                    if (index % 4 !== 0) return; // Nur jedes 4. Schiff für Performance
+                    if (index % 4 !== 0 || blipIdx >= radarBlipPool.length) return;
                     if (!ship || !ship.position) return;
                     const sDist = gepardGroup.position.distanceTo(ship.position);
                     if (sDist < 1200) {
@@ -2596,16 +2819,14 @@
                         const srx = sRel.x * Math.cos(sAngle) - sRel.z * Math.sin(sAngle);
                         const srz = sRel.x * Math.sin(sAngle) + sRel.z * Math.cos(sAngle);
 
-                        const blip = document.createElement('div');
-                        blip.className = 'sky-blip';
-                        blip.style.position = 'absolute';
-                        blip.style.width = '2px';
-                        blip.style.height = '2px';
-                        blip.style.background = ship.type === 'ufo' ? '#ff00aa' : '#00f0ff';
+                        const blip = radarBlipPool[blipIdx++];
+                        const bColor = ship.type === 'ufo' ? '#ff00aa' : '#00f0ff';
+                        blip.style.display = 'block';
+                        blip.style.background = bColor;
+                        blip.style.boxShadow = `0 0 4px ${bColor}`;
                         blip.style.left = (60 + (srx / 1200) * 55) + 'px';
                         blip.style.top = (60 + (srz / 1200) * 55) + 'px';
                         blip.style.opacity = '0.6';
-                        radarContainer.appendChild(blip);
                     }
                 });
             }
@@ -2614,6 +2835,19 @@
             const armorStat = document.getElementById('stat-armor');
             const armorBar = document.getElementById('bar-armor');
             const systemStatus = document.getElementById('system-status');
+
+            // Fluktuierende Systemwerte
+            const tStatus = Date.now() * 0.001;
+            const reactorVal = 98 + Math.sin(tStatus * 0.5) * 2;
+            const turretVal = 99 + Math.cos(tStatus * 0.8) * 1;
+            const fcsVal = 95 + Math.sin(tStatus * 1.2) * 4;
+
+            document.getElementById('stat-reactor').innerText = Math.floor(reactorVal) + "%";
+            document.getElementById('bar-reactor').style.width = reactorVal + "%";
+            document.getElementById('stat-turret').innerText = Math.floor(turretVal) + "%";
+            document.getElementById('bar-turret').style.width = turretVal + "%";
+            document.getElementById('stat-fcs').innerText = Math.floor(fcsVal) + "%";
+            document.getElementById('bar-fcs').style.width = fcsVal + "%";
 
             if (shakeIntensity > 0.5 || armorHealth < 30) {
                 systemStatus.classList.add('glitch-text');
@@ -2765,6 +2999,10 @@
                 shakeIntensity *= 0.85;
             }
 
+            // Dynamic FOV based on speed
+            camera.fov = 60 + (Math.abs(speed) * 15);
+            camera.updateProjectionMatrix();
+
             if (audioCtx) {
                 const now0 = audioCtx.currentTime;
                 const listener = audioCtx.listener;
@@ -2867,15 +3105,50 @@
 
                 for (let i = bullets.length - 1; i >= 0; i--) {
                     const b = bullets[i];
-                    if (b.mesh.position.distanceTo(enemyOrb.position) < 4.0) {
+                    let bulletRemoved = false;
+
+                    // 1. Check Enemy Orb
+                    if (enemyOrb && b.mesh.position.distanceTo(enemyOrb.position) < 3.8) {
                         createHitSparks(b.mesh.position);
                         const recoil = b.velocity.clone().normalize().multiplyScalar(2.2);
                         spawnMiniOrbs(enemyOrb.position, recoil);
-                        scene.remove(b.mesh);
+                        b.active = false;
+                        b.mesh.visible = false;
                         bullets.splice(i, 1);
                         respawnOrb();
                         lockQuality = Math.min(1.0, lockQuality + 0.1);
-                        break;
+                        bulletRemoved = true;
+                    }
+                    if (bulletRemoved) continue;
+
+                    // 2. Check UFO Prototype
+                    if (ufoPrototype && b.mesh.position.distanceTo(ufoPrototype.position) < 12.0) {
+                        createHitSparks(b.mesh.position);
+                        b.active = false;
+                        b.mesh.visible = false;
+                        bullets.splice(i, 1);
+                        ufoData.ringMat.color.setHex(0xffffff);
+                        ufoData.launchLight.intensity = 15;
+                        bulletRemoved = true;
+                    }
+                    if (bulletRemoved) continue;
+
+                    // 3. Check Sky Ships
+                    for (let s of skyShips) {
+                        const hitRadius = s.type === 'ufo' ? 6.5 : 9.5;
+                        if (b.mesh.position.distanceTo(s.position) < hitRadius) {
+                            createHitSparks(b.mesh.position);
+                            playShipExplosion(s.position);
+                            // Respawn logic for ship
+                            s.position.set((Math.random() - 0.5) * 3000, 400 + Math.random() * 400, (Math.random() - 0.5) * 3000);
+                            ufoKills++;
+                            document.getElementById('score-display').innerText = `UFOs DOWN: ${ufoKills}`;
+                            b.active = false;
+                            b.mesh.visible = false;
+                            bullets.splice(i, 1);
+                            bulletRemoved = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -2921,7 +3194,8 @@
 
                 if (mo.life <= 0) {
                     createMiniExplosion(mo.mesh.position, mo.shot ? 0xffffff : 0x00f0ff);
-                    scene.remove(mo.mesh);
+                    mo.active = false;
+                    mo.mesh.visible = false;
                     miniOrbs.splice(i, 1);
                 }
             }
@@ -2930,7 +3204,15 @@
             for (let s of sparkPool) {
                 if (!s.active) continue;
                 s.mesh.position.add(s.vel);
-                s.vel.y -= 0.05; // Gravity for regular sparks
+
+                if (s.type === 'dust') {
+                    s.vel.y += 0.005;
+                    s.mesh.material.opacity *= 0.94;
+                    s.mesh.scale.multiplyScalar(1.02);
+                } else {
+                    s.vel.y -= 0.05; // Gravity for regular sparks
+                }
+
                 s.life--;
 
                 if (s.life <= 0) {
@@ -2944,7 +3226,8 @@
                 b.mesh.position.add(b.velocity);
                 b.life--;
                 if (b.life <= 0) {
-                    scene.remove(b.mesh);
+                    b.active = false;
+                    b.mesh.visible = false;
                     bullets.splice(i, 1);
                 }
             }

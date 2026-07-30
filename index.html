@@ -815,6 +815,7 @@
                                         ship.burstCount = 0;
                                         ship.fireCooldown = 80 + Math.random() * 150; // Etwas längere Pause
                                     }
+                                    playSkyFire(ship.position, true);
                                 } else {
                                     // UFO Laser: Pulsierender Strahl
                                     tracer.mesh.material.color.set(0x00f0ff);
@@ -824,6 +825,7 @@
                                     positions.needsUpdate = true;
                                     tracer.life = 20;
                                     ship.fireCooldown = 100 + Math.random() * 100;
+                                    playSkyFire(ship.position, false);
                                 }
 
                                 if (ship.position.distanceTo(camera.position) < 600 && Math.random() > 0.8) {
@@ -1603,16 +1605,90 @@
             }
         }
 
+        function playSkyFire(pos, isMG) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dist = pos.distanceTo(camera.position);
+            if (dist > 1200) return;
+
+            const volume = Math.max(0, 1.0 - (dist / 1200)) * 0.3;
+            const panner = audioCtx.createPanner();
+            panner.panningModel = 'HRTF';
+            panner.positionX.setValueAtTime(pos.x, now);
+            panner.positionY.setValueAtTime(pos.y, now);
+            panner.positionZ.setValueAtTime(pos.z, now);
+            panner.connect(masterReverb);
+
+            if (isMG) {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(400 + Math.random() * 200, now);
+                osc.frequency.exponentialRampToValueAtTime(100, now + 0.05);
+                g.gain.setValueAtTime(volume, now);
+                g.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                osc.connect(g);
+                g.connect(panner);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            } else {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(400, now + 0.1);
+                g.gain.setValueAtTime(volume * 0.5, now);
+                g.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.connect(g);
+                g.connect(panner);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            }
+        }
+
         function playShipExplosion(pos) {
             if (typeof playSkyExplosion === 'function') playSkyExplosion(pos, false);
-            for (let i = 0; i < 20; i++) {
+
+            // Mega-Explosions-Licht
+            const light = new THREE.PointLight(0xffaa00, 150, 600);
+            light.position.copy(pos);
+            scene.add(light);
+
+            let lightFrame = 0;
+            const animateExplosionLight = () => {
+                lightFrame++;
+                light.intensity *= 0.9;
+                if (lightFrame > 30) {
+                    scene.remove(light);
+                    light.dispose();
+                } else {
+                    requestAnimationFrame(animateExplosionLight);
+                }
+            };
+            animateExplosionLight();
+
+            // Viel mehr Funken für das "deutliche" Zerplatzen
+            for (let i = 0; i < 80; i++) {
                 const sp = getSpark();
                 if (sp) {
                     sp.mesh.position.copy(pos);
-                    sp.mesh.material.color.setHex(Math.random() > 0.5 ? 0xffaa00 : 0xff4400);
-                    sp.vel.set((Math.random() - 0.5) * 8.0, (Math.random() - 0.5) * 8.0, (Math.random() - 0.5) * 8.0);
-                    sp.life = 40 + Math.random() * 20;
-                    sp.mesh.scale.set(2, 2, 2);
+                    const isWhite = Math.random() > 0.8;
+                    sp.mesh.material.color.setHex(isWhite ? 0xffffff : (Math.random() > 0.5 ? 0xffaa00 : 0xff4400));
+                    sp.vel.set((Math.random() - 0.5) * 15.0, (Math.random() - 0.5) * 15.0, (Math.random() - 0.5) * 15.0);
+                    sp.life = 50 + Math.random() * 40;
+                    sp.mesh.scale.set(3, 3, 3);
+                }
+            }
+
+            // Glühende Trümmerteile (Größere Funken)
+            for (let i = 0; i < 15; i++) {
+                const sp = getSpark();
+                if (sp) {
+                    sp.mesh.position.copy(pos);
+                    sp.mesh.material.color.setHex(0x333333);
+                    sp.vel.set((Math.random() - 0.5) * 10.0, (Math.random() - 0.5) * 10.0, (Math.random() - 0.5) * 10.0);
+                    sp.life = 100;
+                    sp.mesh.scale.set(6, 6, 6);
                 }
             }
         }
@@ -1667,7 +1743,7 @@
             if (!audioCtx) return;
             const now = audioCtx.currentTime;
             const dist = pos.distanceTo(camera.position);
-            if (dist > 1500) return; // Zu weit weg
+            if (dist > 2500) return; // Erhöhte Reichweite für Audio
 
             const panner = audioCtx.createPanner();
             panner.panningModel = 'HRTF';
@@ -1683,33 +1759,59 @@
             osc.frequency.setValueAtTime(40 + Math.random() * 20, now);
             osc.frequency.exponentialRampToValueAtTime(10, now + 1.5);
 
-            // Lautstärke nimmt mit Distanz ab (Quadratisch für Realismus)
-            const volume = Math.max(0, 1.0 - (dist / 1500));
-            g.gain.setValueAtTime(isAmbient ? volume * 0.4 : volume * 1.5, now);
+            // Lautstärke nimmt mit Distanz ab
+            const volume = Math.max(0, 1.0 - (dist / 2000));
+            g.gain.setValueAtTime(isAmbient ? volume * 0.4 : volume * 2.5, now);
             g.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
 
             // Tiefpass-Filter für Distanz-Muffeling
             const filter = audioCtx.createBiquadFilter();
             filter.type = 'lowpass';
-            filter.frequency.setValueAtTime(Math.max(100, 3000 - dist * 2), now);
+            filter.frequency.setValueAtTime(Math.max(100, 3000 - dist * 1.5), now);
 
             osc.connect(filter);
             filter.connect(g);
             g.connect(panner);
-
             osc.start(now);
             osc.stop(now + 2.0);
 
+            // Scharfer Explosions-Knall (The "CRACK") - Nur bei direkten Abschüssen oder nahen Explosionen
+            if (!isAmbient || dist < 400) {
+                const crack = audioCtx.createOscillator();
+                const crackG = audioCtx.createGain();
+                crack.type = 'sawtooth';
+                crack.frequency.setValueAtTime(120, now);
+                crack.frequency.exponentialRampToValueAtTime(40, now + 0.1);
+                crackG.gain.setValueAtTime(volume * 0.8, now);
+                crackG.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                crack.connect(crackG);
+                crackG.connect(panner);
+                crack.start(now);
+                crack.stop(now + 0.15);
+
+                // High-Frequency Noise Spike
+                const noise = audioCtx.createBufferSource();
+                const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.1, audioCtx.sampleRate);
+                const d = noiseBuf.getChannelData(0);
+                for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.02));
+                noise.buffer = noiseBuf;
+                const noiseG = audioCtx.createGain();
+                noiseG.gain.setValueAtTime(volume * 0.5, now);
+                noise.connect(noiseG);
+                noiseG.connect(panner);
+                noise.start(now);
+            }
+
             // Weit entferntes Echo-Rauschen
-            if (volume > 0.4) {
+            if (volume > 0.2) {
                 const noise = audioCtx.createBufferSource();
                 const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 1.0, audioCtx.sampleRate);
                 const d = buf.getChannelData(0);
-                for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.1));
+                for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.15));
                 noise.buffer = buf;
                 const noiseG = audioCtx.createGain();
-                noiseG.gain.setValueAtTime(volume * 0.2, now);
-                noiseG.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                noiseG.gain.setValueAtTime(volume * 0.3, now);
+                noiseG.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
                 noise.connect(noiseG);
                 noiseG.connect(panner);
                 noise.start(now);
@@ -3135,12 +3237,19 @@
 
                     // 3. Check Sky Ships
                     for (let s of skyShips) {
-                        const hitRadius = s.type === 'ufo' ? 6.5 : 9.5;
+                        const hitRadius = s.type === 'ufo' ? 12.0 : 9.5;
                         if (b.mesh.position.distanceTo(s.position) < hitRadius) {
                             createHitSparks(b.mesh.position);
                             playShipExplosion(s.position);
+
+                            // Screen Shake bei Abschuss
+                            camera.position.x += (Math.random() - 0.5) * 5;
+                            camera.position.z += (Math.random() - 0.5) * 5;
+
                             // Respawn logic for ship
-                            s.position.set((Math.random() - 0.5) * 3000, 400 + Math.random() * 400, (Math.random() - 0.5) * 3000);
+                            s.position.set((Math.random() - 0.5) * 4000, 500 + Math.random() * 500, (Math.random() - 0.5) * 4000);
+                            s.velocity.set((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 2);
+
                             ufoKills++;
                             document.getElementById('score-display').innerText = `UFOs DOWN: ${ufoKills}`;
                             b.active = false;

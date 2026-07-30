@@ -730,34 +730,64 @@
                 const s = ship.seed * 100;
                 const t = time * (0.2 + ship.seed * 0.2) + ship.phase;
 
-                // Dynamischere Flugbahnen mit gelegentlichen Sturzflügen
-                let targetX = Math.sin(t * 0.7 + s) * 1200 + Math.cos(t * 0.3) * 400;
-                let targetZ = Math.cos(t * 0.5 + s) * 1200 + Math.sin(t * 0.4) * 400;
-                let targetY = 150 + (Math.sin(t * 0.4 + s * 2) * 0.5 + 0.5) * 600;
+                let targetX, targetY, targetZ;
+                let speedScale = ship.type === 'ufo' ? 4.5 : 6.0; // Jets sind schneller
 
-                // Sturzflug-Logik: Alle X Sekunden ein naher Vorbeiflug
-                const diveInterval = 15 + ship.seed * 20;
-                const divePhase = (time + s) % diveInterval;
-                if (divePhase < 4) {
-                    const intensity = Math.sin((divePhase / 4) * Math.PI);
-                    targetX *= (1 - intensity * 0.8);
-                    targetZ *= (1 - intensity * 0.8);
-                    const lerp = (a, b, t) => a + (b - a) * t;
-                    targetY = lerp(targetY, 15 + Math.random() * 20, intensity);
+                if (ship.type === 'plane') {
+                    // REALISTISCHES JET-FLUGPROFIL (3. Gen Fighter)
+                    // Weite Patrouillen-Schleifen kombiniert mit taktischen Manövern
+                    targetX = Math.sin(t * 0.3 + s) * 2500 + Math.cos(t * 0.1) * 800;
+                    targetZ = Math.cos(t * 0.2 + s) * 2500 + Math.sin(t * 0.1) * 800;
+                    targetY = 250 + (Math.sin(t * 0.5 + s) * 0.5 + 0.5) * 800;
+
+                    // Gelegentliches Hochziehen (Combat Climb)
+                    if (((t + s) % 10) > 8) targetY += 400;
+
+                    const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
+                    const desiredVelocity = targetPos.sub(ship.position).normalize().multiplyScalar(speedScale);
+
+                    // Hohe Trägheit für Jets (großer Kurvenradius)
+                    ship.velocity.lerp(desiredVelocity, 0.008);
+                } else {
+                    // UFO-LOGIK: Erratisch und physikalisch unmöglich
+                    targetX = Math.sin(t * 0.7 + s) * 1200 + Math.cos(t * 0.3) * 400;
+                    targetZ = Math.cos(t * 0.5 + s) * 1200 + Math.sin(t * 0.4) * 400;
+                    targetY = 150 + (Math.sin(t * 0.4 + s * 2) * 0.5 + 0.5) * 600;
+
+                    const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
+                    const desiredVelocity = targetPos.sub(ship.position).normalize().multiplyScalar(speedScale);
+                    ship.velocity.lerp(desiredVelocity, 0.04); // UFOs hacken Haken
                 }
 
-                const targetPos = new THREE.Vector3(targetX, targetY, targetZ);
-                const steer = targetPos.sub(ship.position).normalize().multiplyScalar(ship.type === 'ufo' ? 4.5 : 3.5);
-                ship.velocity.lerp(steer, 0.02);
                 ship.position.add(ship.velocity);
 
+                // ROTATIONS-LOGIK
                 lookTarget.copy(ship.position).add(ship.velocity);
                 tempMatrix.lookAt(ship.position, lookTarget, THREE.Object3D.DefaultUp);
                 tempQuat.setFromRotationMatrix(tempMatrix);
 
-                const sideSteer = Math.sin(t * 1.2) * 0.6;
-                const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), sideSteer);
-                tempQuat.multiply(rollingQuat);
+                if (ship.type === 'plane') {
+                    // BANKING (Kurvenlage): Jet neigt sich in die Flugrichtung
+                    // Wir berechnen die seitliche Beschleunigung für den Roll-Winkel
+                    const forward = ship.velocity.clone().normalize();
+                    const right = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
+                    const lateralDiff = ship.velocity.clone().normalize().dot(right);
+
+                    // Roll-Winkel basierend auf Kurvenintensität (max ~60 Grad)
+                    const rollAngle = -lateralDiff * 2.5;
+                    const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rollAngle);
+
+                    // Pitch-Korrektur (Nase leicht hoch beim Kurven)
+                    const pitchAngle = (ship.velocity.y / speedScale) * 0.5;
+                    const pitchingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -pitchAngle);
+
+                    tempQuat.multiply(rollingQuat).multiply(pitchingQuat);
+                } else {
+                    // UFO-Wobble (Unheimlich)
+                    const sideSteer = Math.sin(t * 2.0) * 0.2;
+                    const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sideSteer);
+                    tempQuat.multiply(rollingQuat);
+                }
 
                 tempMatrix.compose(ship.position, tempQuat, tempScale);
                 if (ship.type === 'ufo') {

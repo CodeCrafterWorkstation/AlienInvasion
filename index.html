@@ -828,11 +828,12 @@
                                     playSkyFire(ship.position, false);
                                 }
 
-                                if (ship.position.distanceTo(camera.position) < 600 && Math.random() > 0.8) {
+                                // Ambient Battle Feedback
+                                if (Math.random() > 0.6) {
                                     playSkyExplosion(ship.position, true);
                                 }
-                                if (Math.random() > 0.98) {
-                                    createMiniExplosion(target.position, 0xff4400);
+                                if (Math.random() > 0.9) {
+                                    createMiniExplosion(target.position, ship.type === 'ufo' ? 0x00f0ff : 0xffaa00);
                                 }
                             }
                         }
@@ -1609,9 +1610,9 @@
             if (!audioCtx) return;
             const now = audioCtx.currentTime;
             const dist = pos.distanceTo(camera.position);
-            if (dist > 1200) return;
+            if (dist > 3000) return; // Deutlich erhöhte Reichweite
 
-            const volume = Math.max(0, 1.0 - (dist / 1200)) * 0.3;
+            const volume = Math.max(0, 1.0 - (dist / 3000)) * 0.5; // Lauter
             const panner = audioCtx.createPanner();
             panner.panningModel = 'HRTF';
             panner.positionX.setValueAtTime(pos.x, now);
@@ -1696,46 +1697,42 @@
         function createMiniExplosion(pos, color = 0x00f0ff) {
             if (audioCtx) {
                 const now = audioCtx.currentTime;
+                const dist = pos.distanceTo(camera.position);
+                if (dist > 3500) return;
+
                 const panner = audioCtx.createPanner();
                 panner.panningModel = 'HRTF';
                 panner.positionX.setValueAtTime(pos.x, now);
                 panner.positionY.setValueAtTime(pos.y, now);
                 panner.positionZ.setValueAtTime(pos.z, now);
-                panner.connect(audioCtx.destination);
                 panner.connect(masterReverb);
+
+                const volume = Math.max(0, 1.0 - (dist / 3500)) * 0.6;
 
                 // Small pop/crack
                 const osc = audioCtx.createOscillator();
                 const g = audioCtx.createGain();
                 osc.type = 'triangle';
                 osc.frequency.setValueAtTime(150 + Math.random() * 100, now);
-                osc.frequency.exponentialRampToValueAtTime(40, now + 0.1);
-                g.gain.setValueAtTime(0.3, now);
-                g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.15);
+                g.gain.setValueAtTime(volume, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
                 osc.connect(g);
                 g.connect(panner);
                 osc.start(now);
-                osc.stop(now + 0.1);
-
-                // High pitch "metal" tinkle
-                const tinkle = audioCtx.createOscillator();
-                const tinkleG = audioCtx.createGain();
-                tinkle.type = 'sine';
-                tinkle.frequency.setValueAtTime(2000 + Math.random() * 2000, now);
-                tinkleG.gain.setValueAtTime(0.15, now);
-                tinkleG.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-                tinkle.connect(tinkleG);
-                tinkleG.connect(panner);
-                tinkle.start(now);
-                tinkle.stop(now + 0.05);
+                osc.stop(now + 0.15);
             }
 
-            for (let i = 0; i < 8; i++) {
+            // Deutlich mehr und größere Funken für Fernsichtbarkeit
+            for (let i = 0; i < 30; i++) {
                 const sp = getSpark();
-                sp.mesh.position.copy(pos);
-                sp.mesh.material.color.setHex(color);
-                sp.vel.set((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2);
-                sp.life = 15;
+                if (sp) {
+                    sp.mesh.position.copy(pos);
+                    sp.mesh.material.color.setHex(color);
+                    sp.vel.set((Math.random() - 0.5) * 6.0, (Math.random() - 0.5) * 6.0, (Math.random() - 0.5) * 6.0);
+                    sp.life = 40 + Math.random() * 30;
+                    sp.mesh.scale.set(2.5, 2.5, 2.5);
+                }
             }
         }
 

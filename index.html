@@ -780,61 +780,54 @@
             ufoInstancedMesh.instanceMatrix.needsUpdate = true;
             planeInstancedMesh.instanceMatrix.needsUpdate = true;
 
-            // Combat Logic: Schiffe feuern in Salven (Segmentiertes Feuer)
+            // Combat Logic: Schiffe feuern in Salven
             skyShips.forEach(ship => {
                 if (ship.fireCooldown > 0) {
                     ship.fireCooldown--;
                 } else {
-                    if (Math.random() > 0.7) {
-                        // Zufälliges Ziel aus gegnerischer Gruppe wählen
-                        const enemies = skyShips.filter(s => s.type !== ship.type && s.position.distanceTo(ship.position) < 1200);
-                        if (enemies.length > 0) {
-                            const target = enemies[Math.floor(Math.random() * enemies.length)];
-                            const tracer = getSkyTracer();
-                            if (tracer) {
-                                tracer.isMG = (ship.type === 'plane');
-                                tracer.mesh.visible = true;
-                                tracer.mesh.material.opacity = 1.0;
+                    // Performance-Fix: Nur alle paar Frames prüfen, ob gefeuert werden soll
+                    if (Math.random() > 0.05) {
+                        ship.fireCooldown = 5 + Math.random() * 10;
+                        return;
+                    }
 
-                                if (tracer.isMG) {
-                                    // Segmentiertes MG-Feuer für Flugzeuge
-                                    tracer.mesh.material.color.set(0xffaa00);
-                                    tracer.pos.copy(ship.position);
-                                    tracer.vel.subVectors(target.position, ship.position).normalize().multiplyScalar(22.0); // Schneller
-                                    // Streuung für "chaotisches" Gefecht
-                                    tracer.vel.x += (Math.random() - 0.5) * 1.2;
-                                    tracer.vel.y += (Math.random() - 0.5) * 1.2;
-                                    tracer.vel.z += (Math.random() - 0.5) * 1.2;
-                                    tracer.life = 70 + Math.random() * 30;
+                    // Suche Ziel (Performance: Gefilterte Liste seltener berechnen)
+                    const enemies = skyShips.filter(s => s.type !== ship.type && s.position.distanceTo(ship.position) < 1500);
 
-                                    // Salven-Logik
-                                    ship.burstCount++;
-                                    if (ship.burstCount < 10) {
-                                        ship.fireCooldown = 2; // Schnelleres MG-Feuer in der Salve
-                                    } else {
-                                        ship.burstCount = 0;
-                                        ship.fireCooldown = 80 + Math.random() * 150; // Etwas längere Pause
-                                    }
-                                    playSkyFire(ship.position, true);
-                                } else {
-                                    // UFO Laser: Pulsierender Strahl
-                                    tracer.mesh.material.color.set(0x00f0ff);
-                                    const positions = tracer.mesh.geometry.attributes.position;
-                                    positions.setXYZ(0, ship.position.x, ship.position.y, ship.position.z);
-                                    positions.setXYZ(1, target.position.x, target.position.y, target.position.z);
-                                    positions.needsUpdate = true;
-                                    tracer.life = 20;
-                                    ship.fireCooldown = 100 + Math.random() * 100;
-                                    playSkyFire(ship.position, false);
-                                }
+                    if (enemies.length > 0) {
+                        const target = enemies[Math.floor(Math.random() * enemies.length)];
+                        const tracer = getSkyTracer();
+                        if (tracer) {
+                            tracer.isMG = (ship.type === 'plane');
+                            tracer.mesh.visible = true;
+                            tracer.mesh.material.opacity = 1.0;
 
-                                // Ambient Battle Feedback
-                                if (Math.random() > 0.6) {
-                                    playSkyExplosion(ship.position, true);
+                            if (tracer.isMG) {
+                                tracer.pos.copy(ship.position);
+                                tracer.vel.subVectors(target.position, ship.position).normalize().multiplyScalar(22.0);
+                                tracer.life = 60;
+                                ship.fireCooldown = 20 + Math.random() * 30;
+                                playSkyFire(ship.position, true);
+                            } else {
+                                const positions = tracer.mesh.geometry.attributes.position;
+                                positions.setXYZ(0, ship.position.x, ship.position.y, ship.position.z);
+                                positions.setXYZ(1, target.position.x, target.position.y, target.position.z);
+                                positions.needsUpdate = true;
+                                tracer.life = 10;
+                                ship.fireCooldown = 150 + Math.random() * 100;
+                                playSkyFire(ship.position, false);
+                            }
+
+                            // Treffer-Logik (optimiert)
+                            const distToCam = target.position.distanceTo(camera.position);
+                            if (Math.random() > 0.98) {
+                                // Nur große Explosionen triggern wenn nah genug oder selten
+                                if (distToCam < 2000 || Math.random() > 0.8) {
+                                    playShipExplosion(target.position);
                                 }
-                                if (Math.random() > 0.9) {
-                                    createMiniExplosion(target.position, ship.type === 'ufo' ? 0x00f0ff : 0xffaa00);
-                                }
+                                target.position.set((Math.random() - 0.5) * 4000, 600 + Math.random() * 400, (Math.random() - 0.5) * 4000);
+                            } else if (Math.random() > 0.8) {
+                                createMiniExplosion(target.position, ship.type === 'ufo' ? 0x00f0ff : 0xffaa00);
                             }
                         }
                     }

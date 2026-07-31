@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D Flakpanzer Gepard - Safe & Heavy Impact</title>
+    <title>Alien Invasion - Flakpanzer Gepard</title>
     <style>
         body {
             margin: 0;
@@ -37,37 +37,87 @@
             letter-spacing: 1px;
             z-index: 11;
             pointer-events: none;
-            background: rgba(0, 10, 25, 0.75);
-            padding: 10px 15px;
-            border: 1px solid #00f0ff;
-            box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+            background: rgba(0, 10, 25, 0.85);
+            padding: 15px;
+            border-left: 4px solid #00f0ff;
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.2);
+            clip-path: polygon(0 0, 100% 0, 100% 80%, 80% 100%, 0 100%);
         }
         .active-weapon {
             color: #ff00aa;
             font-weight: bold;
-            text-shadow: 0 0 8px #ff00aa;
+            text-shadow: 0 0 10px #ff00aa;
+            background: rgba(255, 0, 170, 0.1);
+            padding: 2px 5px;
+            display: inline-block;
+            margin: 2px 0;
         }
         #hud {
             position: absolute;
             top: 50%;
             left: 50%;
-            width: 60px;
-            height: 60px;
-            border: 2px solid rgba(0, 240, 255, 0.6);
+            width: 80px;
+            height: 80px;
+            border: 1px solid rgba(0, 240, 255, 0.4);
             border-radius: 50%;
             pointer-events: none;
-            box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.2);
             transform: translate(-50%, -50%);
             display: none;
             z-index: 15;
         }
-        #hud::before, #hud::after {
+        #hud::before {
             content: '';
             position: absolute;
-            background: #00f0ff;
+            top: 50%; left: -15px; width: 110px; height: 1px;
+            background: linear-gradient(90deg, transparent, #00f0ff, transparent);
         }
-        #hud::before { top: 29px; left: -10px; width: 80px; height: 2px; }
-        #hud::after { top: -10px; left: 29px; width: 2px; height: 80px; }
+        #hud::after {
+            content: '';
+            position: absolute;
+            top: -15px; left: 50%; width: 1px; height: 110px;
+            background: linear-gradient(180deg, transparent, #00f0ff, transparent);
+        }
+        #hud-ring {
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 140%; height: 140%;
+            border: 1px dashed rgba(0, 240, 255, 0.3);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            animation: rotate-slow 10s linear infinite;
+        }
+        #lock-indicator {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100px;
+            height: 100px;
+            border: 2px solid #ff0055;
+            border-radius: 4px;
+            transform: translate(-50%, -50%) scale(1.5);
+            opacity: 0;
+            transition: transform 0.2s, opacity 0.2s;
+            pointer-events: none;
+            z-index: 14;
+        }
+        #lock-indicator::before {
+            content: 'LOCK';
+            position: absolute;
+            top: -20px;
+            left: 0;
+            color: #ff0055;
+            font-size: 10px;
+            font-weight: bold;
+        }
+        .locked #lock-indicator, .locked #lock-indicator-ch {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+        }
+        @keyframes rotate-slow {
+            from { transform: translate(-50%, -50%) rotate(0deg); }
+            to { transform: translate(-50%, -50%) rotate(360deg); }
+        }
 
         #crosshair {
             position: absolute;
@@ -225,6 +275,62 @@
             pointer-events: none;
             z-index: 10;
         }
+        #wave-display {
+            position: absolute;
+            top: 180px;
+            right: 20px;
+            color: #00f0ff;
+            font-family: monospace;
+            font-size: 24px;
+            text-align: right;
+            text-shadow: 0 0 15px #00f0ff;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #mission-objective {
+            position: absolute;
+            top: 220px;
+            right: 20px;
+            color: #ffffff;
+            font-family: monospace;
+            font-size: 14px;
+            text-align: right;
+            background: rgba(255, 0, 85, 0.2);
+            padding: 5px 10px;
+            border-right: 3px solid #ff0055;
+            pointer-events: none;
+            z-index: 10;
+            display: none;
+        }
+        #boss-health-container {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 600px;
+            height: 20px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 2px solid #ff0055;
+            display: none;
+            flex-direction: column;
+            z-index: 100;
+        }
+        #boss-health-bar {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff0055, #ff00aa);
+            box-shadow: 0 0 20px #ff0055;
+            transition: width 0.1s;
+        }
+        #boss-name {
+            color: #ff0055;
+            font-size: 18px;
+            font-weight: bold;
+            text-align: center;
+            margin-top: -30px;
+            text-shadow: 0 0 10px #ff0055;
+            text-transform: uppercase;
+        }
         .status-item {
             margin-bottom: 8px;
         }
@@ -256,6 +362,17 @@
             60% { transform: translate(-1px, -1px); }
             80% { transform: translate(1px, 1px); }
             100% { transform: translate(0); }
+        }
+        #vignette {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            box-shadow: inset 0 0 100px rgba(0,0,0,0.7);
+            pointer-events: none;
+            z-index: 25;
+            transition: box-shadow 0.5s;
+        }
+        .low-health #vignette {
+            box-shadow: inset 0 0 200px rgba(255, 0, 0, 0.8);
         }
         #tank-orientation {
             position: absolute;
@@ -348,6 +465,7 @@
     </style>
 </head>
 <body>
+    <div id="vignette"></div>
     <div id="glitch-overlay"></div>
     <div id="warning-text">⚠️ CRITICAL IMPACT ⚠️</div>
 
@@ -358,10 +476,18 @@
         <button id="restart-btn" style="background: transparent; border: 2px solid #00f0ff; color: #00f0ff; padding: 15px 40px; font-family: monospace; font-size: 20px; cursor: pointer; text-shadow: 0 0 10px #00f0ff; box-shadow: 0 0 15px rgba(0, 240, 255, 0.3); transition: 0.3s;">REINITIALIZE SYSTEMS</button>
     </div>
 
+    <div id="victory-overlay" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,20,10,0.8); z-index: 100; flex-direction: column; align-items: center; justify-content: center; color: #00ffcc; text-shadow: 0 0 20px #00ffcc; font-family: monospace;">
+        <h1 style="font-size: 64px; margin-bottom: 20px;">MISSION ACCOMPLISHED</h1>
+        <p style="font-size: 24px; color: #00f0ff; margin-bottom: 10px; text-shadow: 0 0 10px #00f0ff;">ALIEN INVASION REPELLED</p>
+        <p id="victory-stats" style="font-size: 32px; color: #ff00aa; margin-bottom: 40px; text-shadow: 0 0 15px #ff00aa;">UFOs ELIMINATED: 0</p>
+        <button id="continue-btn" style="background: transparent; border: 2px solid #00f0ff; color: #00f0ff; padding: 15px 40px; font-family: monospace; font-size: 20px; cursor: pointer; text-shadow: 0 0 10px #00f0ff; box-shadow: 0 0 15px rgba(0, 240, 255, 0.3); transition: 0.3s;">ENTER ENDLESS MODE</button>
+    </div>
+
     <div id="debug-overlay" style="position: absolute; bottom: 10px; right: 10px; color: #00f0ff; font-family: monospace; font-size: 10px; pointer-events: none; text-align: right; z-index: 100;">
         INIT STATUS: <span id="init-status" style="color: #30d060;">STARTING...</span><br>
         POST-PROCESSING: <span id="pp-status">PENDING</span><br>
-        HEALTH: <span id="debug-health">100</span>%
+        HEALTH: <span id="debug-health">100</span>%<br>
+        DIFF: <span id="debug-diff">1.00</span>
     </div>
 
     <div id="radar-container">
@@ -371,6 +497,13 @@
     </div>
 
     <div id="score-display">UFOs DOWN: 0</div>
+    <div id="wave-display">WAVE 1</div>
+    <div id="mission-objective">DESTROY THE INVADERS</div>
+
+    <div id="boss-health-container">
+        <div id="boss-name">MOTHERSHIP "VOID STAR"</div>
+        <div id="boss-health-bar"></div>
+    </div>
 
     <div id="system-status">
         <div class="status-item">
@@ -391,14 +524,15 @@
         </div>
     </div>
 
-    <div id="info">KLICKEN ZUM AKTIVIEREN | WASD / Stick: Fahren | MAUS / Stick: Zielen | 1/2 / Y: Waffe | F / B: Ein‑/Aussteigen</div>
+    <div id="info">CLICK TO ACTIVATE | WASD: Drive | MOUSE: Aim | 1/2: Weapon | F: Enter/Exit Tank | C: Toggle POV</div>
 
     <div id="weapon-ui">
-        WAFFE:<br>
-        <span id="wep1" class="active-weapon">[1] 35mm FLAK</span><br>
-        <span id="wep2">[2] MG42 (Dauerfeuer‑Drift)</span>
+        WEAPON SYSTEM:<br>
+        <span id="wep1" class="active-weapon">[1] 35mm HE-FRAG FLAK</span><br>
+        <span id="wep2">[2] 7.62mm MG3 (Coax)</span>
         <div id="heat-gauge-wrap"><div id="heat-bar"></div></div>
-        <div id="controller-status">🎮 CONTROLLER: NICHT VERBUNDEN</div>
+        <div id="overheat-warning" style="color: #ff0055; font-size: 12px; font-weight: bold; display: none; margin-top: 5px;">!! OVERHEAT !!</div>
+        <div id="controller-status">🎮 CONTROLLER: DISCONNECTED</div>
     </div>
 
     <div id="compass-container">
@@ -427,6 +561,7 @@
     </div>
 
     <div id="crosshair">
+        <div id="lock-indicator-ch" style="position: absolute; top: 50%; left: 50%; width: 60px; height: 60px; border: 1px solid #ff0055; transform: translate(-50%, -50%) scale(1.5); opacity: 0; pointer-events: none; transition: transform 0.2s, opacity 0.2s;"></div>
         <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
             <line x1="50" y1="10" x2="50" y2="34" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
             <line x1="50" y1="66" x2="50" y2="90" stroke="#80f0e8" stroke-width="2" stroke-linecap="round" opacity="0.9" />
@@ -441,7 +576,7 @@
         </svg>
     </div>
 
-    <div id="hud"></div>
+    <div id="hud"><div id="hud-ring"></div><div id="lock-indicator"></div></div>
     <div id="hitmarker"></div>
     <div id="lock-bar-wrap"><div id="lock-bar" style="width:100%"></div></div>
     <div id="recoil-indicator">RECOIL 0.0°</div>
@@ -493,7 +628,14 @@
         let playerYaw = 0;
         let armorHealth = 100;
         let isGameOver = false;
+        let isVictory = false;
+        let isEndlessMode = false;
         let ufoKills = 0;
+        let currentWave = 1;
+        let enemiesRequiredForNextWave = 5 + Math.floor(currentWave * 3.5);
+        let waveKills = 0;
+        let isBossWave = false;
+        let difficultyFactor = 1.0;
 
         let mgHeat = 0;
         let trackOffsetL = 0;
@@ -503,9 +645,13 @@
 
         // --- Sky Battle Variablen ---
         let ufoInstancedMesh, planeInstancedMesh;
+        const wrecks = [];
+        const MAX_WRECKS = 40; // Limit für Boden-Trümmer
+        const wreckGeom = new THREE.BoxGeometry(2, 1, 4);
+        const wreckMat = new THREE.MeshPhongMaterial({ color: 0x222222 });
         const skyShips = [];
         const skyTracers = [];
-        const SHIP_COUNT_PER_SIDE = 50;
+        const SHIP_COUNT_PER_SIDE = 100; // Stress test: 200 total ships
 
         const keys = { w: false, a: false, s: false, d: false };
         const prevGamepadButtons = {};
@@ -523,6 +669,181 @@
         const MAX_SPARKS = 1500;
         const MAX_MINI_ORBS = 100;
         const MAX_BULLETS = 200;
+
+        let mothership = null;
+        let mothershipParts = [];
+        let mothershipHealth = 1000;
+        let mothershipMaxHealth = 1000;
+
+        function createMothership() {
+            const group = new THREE.Group();
+
+            // Core Disk - Massive
+            const coreGeo = new THREE.CylinderGeometry(80, 100, 20, 32);
+            const coreMat = new THREE.MeshStandardMaterial({
+                color: 0x111111,
+                metalness: 0.9,
+                roughness: 0.2,
+                envMap: envCubeMap
+            });
+            const core = new THREE.Mesh(coreGeo, coreMat);
+            group.add(core);
+
+            // Glowing Rings
+            const ringCount = 3;
+            for(let i=0; i<ringCount; i++) {
+                const ringGeo = new THREE.TorusGeometry(120 + i*30, 2, 16, 100);
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0xff0055, transparent: true, opacity: 0.5 });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI/2;
+                group.add(ring);
+                mothershipParts.push({ mesh: ring, type: 'decorative', phase: i * 2 });
+            }
+
+            // Destructible Turrets (Mothership Parts)
+            const turretCount = 8;
+            for(let i=0; i<turretCount; i++) {
+                const angle = (i / turretCount) * Math.PI * 2;
+                const dist = 90;
+                const tGroup = new THREE.Group();
+                tGroup.position.set(Math.cos(angle) * dist, -10, Math.sin(angle) * dist);
+
+                const base = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 10), coreMat);
+                tGroup.add(base);
+
+                const gun = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 15, 8), coreMat);
+                gun.rotation.x = Math.PI/2;
+                gun.position.z = -5;
+                tGroup.add(gun);
+
+                const glow = new THREE.PointLight(0xff0055, 0, 100);
+                tGroup.add(glow);
+
+                group.add(tGroup);
+                mothershipParts.push({
+                    mesh: tGroup,
+                    type: 'turret',
+                    health: 100,
+                    maxHealth: 100,
+                    lastFire: 0,
+                    fireInterval: 2000 + Math.random() * 2000
+                });
+            }
+
+            group.position.set(0, 400, -1500);
+            scene.add(group);
+            return group;
+        }
+
+        function updateWaveSystem() {
+            if (isGameOver || isVictory) return;
+
+            const waveEl = document.getElementById('wave-display');
+            const objectiveEl = document.getElementById('mission-objective');
+            const bossUI = document.getElementById('boss-health-container');
+
+            // Balanced Difficulty scaling (0.08 instead of 0.12 for better endurance)
+            difficultyFactor = 1.0 + (currentWave - 1) * 0.08;
+
+            if (isBossWave) {
+                if (!mothership) {
+                    mothership = createMothership();
+                    // Scale boss stats based on wave
+                    const bossNum = Math.floor(currentWave / 5);
+                    const hpScale = 1.0 + (bossNum - 1) * 0.4; // Slightly reduced health scaling
+                    const fireRateScale = 1.0 + (bossNum - 1) * 0.15;
+
+                    mothershipParts.forEach(p => {
+                        if (p.type === 'turret') {
+                            p.maxHealth = 100 * hpScale;
+                            p.health = p.maxHealth;
+                            p.fireInterval = (2000 + Math.random() * 2000) / fireRateScale;
+                        }
+                    });
+
+                    bossUI.style.display = 'flex';
+                    objectiveEl.style.display = 'block';
+                    objectiveEl.innerText = "DESTROY THE VOID STAR";
+                    playSkyExplosion(new THREE.Vector3(0, 400, -1500), false);
+                }
+
+                // Mothership Movement & Boss Logic
+                const t = Date.now() * 0.0005;
+                mothership.position.x = Math.sin(t) * 300;
+                mothership.position.z = -1200 + Math.cos(t * 0.5) * 400;
+                mothership.position.y = 350 + Math.sin(t * 0.8) * 50;
+                mothership.rotation.y += 0.002;
+
+                // Boss Health Update
+                let currentBossHealth = 0;
+                let maxBossHealth = 0;
+                const now = Date.now();
+                mothershipParts.forEach(p => {
+                    if (p.type === 'turret') {
+                        maxBossHealth += p.maxHealth;
+                        if (p.health > 0) {
+                            currentBossHealth += p.health;
+
+                            // Turret Firing Logic
+                            if (now - p.lastFire > p.fireInterval) {
+                                p.lastFire = now;
+                                const worldPos = new THREE.Vector3().setFromMatrixPosition(p.mesh.matrixWorld);
+
+                                // Fire plasma balls
+                                spawnMiniOrbs(worldPos, new THREE.Vector3(0, -0.5, 0), false, 1);
+                                playSkyFire(worldPos, false);
+                            }
+                        }
+                    } else if (p.type === 'decorative') {
+                        p.mesh.rotation.z += 0.01 * (mothershipParts.indexOf(p) + 1);
+                    }
+                });
+
+                const healthPercent = (currentBossHealth / maxBossHealth) * 100;
+                document.getElementById('boss-health-bar').style.width = healthPercent + "%";
+
+                if (currentBossHealth <= 0) {
+                    // Boss Defeated
+                    playShipExplosion(mothership.position.clone(), 'boss', new THREE.Vector3(0,-1,0));
+                    scene.remove(mothership);
+                    mothership = null;
+                    isBossWave = false;
+
+                    // Reward: Full Health on Boss Victory
+                    armorHealth = 100;
+
+                    if (currentWave === 20 && !isEndlessMode) {
+                        showVictory();
+                    } else {
+                        currentWave++;
+                        waveKills = 0;
+                        enemiesRequiredForNextWave = 5 + Math.floor(currentWave * 3.5);
+                        bossUI.style.display = 'none';
+                        objectiveEl.innerText = "BOSS DEFEATED - SYSTEMS RESTORED";
+                        setTimeout(() => { objectiveEl.style.display = 'none'; }, 4000);
+                    }
+                }
+            } else {
+                if (waveKills >= enemiesRequiredForNextWave) {
+                    if (currentWave % 5 === 0) {
+                        isBossWave = true;
+                    } else {
+                        currentWave++;
+                        waveKills = 0;
+                        enemiesRequiredForNextWave = 5 + Math.floor(currentWave * 3.5);
+
+                        // Reward: Partial Health on Wave Clear
+                        armorHealth = Math.min(100, armorHealth + 15);
+
+                        waveEl.innerText = `WAVE ${currentWave}`;
+                        objectiveEl.style.display = 'block';
+                        objectiveEl.innerText = "WAVE COMPLETE - ARMOR REPAIRED";
+                        setTimeout(() => { objectiveEl.style.display = 'none'; }, 2500);
+                    }
+                }
+                waveEl.innerText = (isEndlessMode ? "ENDLESS WAVE " : "WAVE ") + currentWave;
+            }
+        }
 
         function initPools() {
             // Bullet Pool
@@ -603,17 +924,22 @@
             const assets = ['low_poly_flakpanzer_gepard.glb', 'gepard.glb'];
             let loadedCount = 0;
 
+            // Audit: The game is fully functional with procedural fallbacks.
+            // External GLBs are treated as optional enhancements.
             assets.forEach(path => {
                 loader.load(path, (gltf) => {
                     console.log(`Asset ${path} loaded successfully`);
                     loadedCount++;
                     if (loadedCount === 1) {
                         const statusEl = document.getElementById('init-status');
-                        statusEl.innerText += " + GLB";
-                        statusEl.style.color = "#00f0ff";
+                        if (statusEl) {
+                            statusEl.innerText += " + GLB";
+                            statusEl.style.color = "#00f0ff";
+                        }
                     }
+                    // Future logic for swapping procedural meshes with GLB models can be added here
                 }, undefined, (err) => {
-                    console.warn(`Optional asset ${path} not found or failed to load. Using procedural fallback.`);
+                    console.warn(`Optional asset ${path} not found. Procedural fallback is active.`);
                 });
             });
         }
@@ -654,17 +980,31 @@
             ufoInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             scene.add(ufoInstancedMesh);
 
-            // --- FLUGZEUG MODELL (Instanced) ---
-            const bodyGeom = new THREE.BoxGeometry(1.5, 1.2, 8);
-            const wingGeom = new THREE.BoxGeometry(10, 0.2, 3);
-            const tailGeom = new THREE.BoxGeometry(3, 0.2, 1.5);
-            tailGeom.translate(0, 0.5, 3.5);
-            const planeBaseGeom = THREE.BufferGeometryUtils.mergeBufferGeometries([bodyGeom, wingGeom, tailGeom]);
+            // --- REALISTISCHES JET MODELL (3. Gen Fighter Style) ---
+            const fuselageGeom = new THREE.CylinderGeometry(0.5, 0.7, 8, 6);
+            fuselageGeom.rotateX(Math.PI / 2);
+
+            const noseGeom = new THREE.ConeGeometry(0.5, 2.5, 6);
+            noseGeom.rotateX(Math.PI / 2);
+            noseGeom.translate(0, 0, 5.25);
+
+            const wingGeom = new THREE.BoxGeometry(9, 0.1, 3.5);
+            wingGeom.translate(0, -0.1, 0.5);
+
+            const tailFinGeom = new THREE.BoxGeometry(0.1, 2, 2);
+            tailFinGeom.translate(0, 1, -3);
+
+            const horizTailGeom = new THREE.BoxGeometry(4, 0.1, 1.5);
+            horizTailGeom.translate(0, -0.1, -3.5);
+
+            const planeBaseGeom = THREE.BufferGeometryUtils.mergeBufferGeometries([
+                fuselageGeom, noseGeom, wingGeom, tailFinGeom, horizTailGeom
+            ]);
+
             const planeMat = new THREE.MeshPhongMaterial({
-                color: 0x334433,
-                emissive: 0xff00aa,
-                emissiveIntensity: 0.2,
-                shininess: 10
+                color: 0x556655, // Militärisches Graugrün
+                specular: 0x444444,
+                shininess: 50
             });
             planeInstancedMesh = new THREE.InstancedMesh(planeBaseGeom, planeMat, SHIP_COUNT_PER_SIDE);
             planeInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -768,14 +1108,18 @@
 
                 if (ship.type === 'plane') {
                     // BANKING (Kurvenlage): Jet neigt sich in die Flugrichtung
-                    // Wir berechnen die seitliche Beschleunigung für den Roll-Winkel
+                    // Wir berechnen die seitliche Drift relativ zur Flugrichtung
                     const forward = ship.velocity.clone().normalize();
-                    const right = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
-                    const lateralDiff = ship.velocity.clone().normalize().dot(right);
+                    const up = THREE.Object3D.DefaultUp;
+                    const right = new THREE.Vector3().crossVectors(up, forward).normalize();
+
+                    // Berechne die Differenz zur "idealen" Flugbahn für Banking
+                    const desiredDir = new THREE.Vector3(targetX, targetY, targetZ).sub(ship.position).normalize();
+                    const bankingFactor = desiredDir.dot(right);
 
                     // Roll-Winkel basierend auf Kurvenintensität (max ~60 Grad)
-                    const rollAngle = -lateralDiff * 2.5;
-                    const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rollAngle);
+                    const rollAngle = bankingFactor * 1.8;
+                    const rollingQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -rollAngle);
 
                     // Pitch-Korrektur (Nase leicht hoch beim Kurven)
                     const pitchAngle = (ship.velocity.y / speedScale) * 0.5;
@@ -821,11 +1165,16 @@
                         return;
                     }
 
-                    // Suche Ziel (Performance: Gefilterte Liste seltener berechnen)
-                    const enemies = skyShips.filter(s => s.type !== ship.type && s.position.distanceTo(ship.position) < 1500);
+                    // Optimized Target Selection (O(1) instead of O(N))
+                    const isUfo = (ship.type === 'ufo');
+                    const firstEnemyIdx = isUfo ? SHIP_COUNT_PER_SIDE : 0;
+                    const targetIdx = firstEnemyIdx + Math.floor(Math.random() * SHIP_COUNT_PER_SIDE);
+                    const target = skyShips[targetIdx];
 
-                    if (enemies.length > 0) {
-                        const target = enemies[Math.floor(Math.random() * enemies.length)];
+                    // Performance cap for difficulty scaling in background combat
+                    const performanceDifficultyFactor = Math.min(difficultyFactor, 2.5);
+
+                    if (target && target.position.distanceToSquared(ship.position) < 2250000) { // 1500^2
                         const tracer = getSkyTracer();
                         if (tracer) {
                             tracer.isMG = (ship.type === 'plane');
@@ -836,7 +1185,7 @@
                                 tracer.pos.copy(ship.position);
                                 tracer.vel.subVectors(target.position, ship.position).normalize().multiplyScalar(22.0);
                                 tracer.life = 60;
-                                ship.fireCooldown = 20 + Math.random() * 30;
+                                ship.fireCooldown = (20 + Math.random() * 30) / performanceDifficultyFactor;
                                 playSkyFire(ship.position, true);
                             } else {
                                 const positions = tracer.mesh.geometry.attributes.position;
@@ -844,19 +1193,18 @@
                                 positions.setXYZ(1, target.position.x, target.position.y, target.position.z);
                                 positions.needsUpdate = true;
                                 tracer.life = 10;
-                                ship.fireCooldown = 150 + Math.random() * 100;
+                                ship.fireCooldown = (150 + Math.random() * 100) / performanceDifficultyFactor;
                                 playSkyFire(ship.position, false);
                             }
 
-                            // Treffer-Logik (optimiert)
+                            // Treffer-Logik (Erhöhte Chance für Sichtbarkeit)
                             const distToCam = target.position.distanceTo(camera.position);
-                            if (Math.random() > 0.98) {
-                                // Nur große Explosionen triggern wenn nah genug oder selten
-                                if (distToCam < 2000 || Math.random() > 0.8) {
-                                    playShipExplosion(target.position);
-                                }
-                                target.position.set((Math.random() - 0.5) * 4000, 600 + Math.random() * 400, (Math.random() - 0.5) * 4000);
-                            } else if (Math.random() > 0.8) {
+                            // Abschusschance skaliert mit Difficulty
+                            if (Math.random() > 0.90) {
+                                playShipExplosion(target.position.clone(), target.type, target.velocity);
+                                // Respawn weit weg
+                                target.position.set((Math.random() - 0.5) * 4000, 800 + Math.random() * 400, (Math.random() - 0.5) * 4000);
+                            } else if (Math.random() > 0.4) {
                                 createMiniExplosion(target.position, ship.type === 'ufo' ? 0x00f0ff : 0xffaa00);
                             }
                         }
@@ -1209,9 +1557,9 @@
         }
 
         function triggerPlayerTakeHit() {
-            if (isGameOver) return;
+            if (isGameOver || isVictory) return;
 
-            armorHealth = Math.max(0, armorHealth - 5);
+            armorHealth = Math.max(0, armorHealth - 5 * difficultyFactor);
             if (armorHealth <= 0) {
                 isGameOver = true;
                 showGameOver();
@@ -1670,19 +2018,73 @@
             }
         }
 
-        function playShipExplosion(pos) {
+        function spawnWreck(pos, vel, type) {
+            const mesh = new THREE.Mesh(wreckGeom, wreckMat);
+            mesh.position.copy(pos);
+            // Zufällige Rotation beim Start
+            mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+            scene.add(mesh);
+
+            wrecks.push({
+                mesh: mesh,
+                vel: vel.clone().multiplyScalar(0.5),
+                rotVel: new THREE.Vector3((Math.random()-0.5)*0.2, (Math.random()-0.5)*0.2, (Math.random()-0.5)*0.2),
+                onGround: false,
+                life: 1200 // Bleibt ca. 20 Sekunden liegen
+            });
+
+            // Altes Wrack entfernen, wenn Limit überschritten
+            if (wrecks.length > MAX_WRECKS) {
+                const old = wrecks.shift();
+                scene.remove(old.mesh);
+                old.mesh.geometry.dispose();
+            }
+        }
+
+        function updateWrecks() {
+            wrecks.forEach(w => {
+                if (!w.onGround) {
+                    w.vel.y -= 0.05; // Schwerkraft
+                    w.mesh.position.add(w.vel);
+                    w.mesh.rotation.x += w.rotVel.x;
+                    w.mesh.rotation.y += w.rotVel.y;
+                    w.mesh.rotation.z += w.rotVel.z;
+
+                    if (w.mesh.position.y <= 0.5) {
+                        w.mesh.position.y = 0.5;
+                        w.onGround = true;
+                        w.vel.set(0,0,0);
+                        // Aufprall-Effekt
+                        createMiniExplosion(w.mesh.position, 0x333333);
+                    }
+                } else {
+                    w.life--;
+                    if (w.life < 100) w.mesh.material.opacity = w.life / 100;
+                }
+            });
+
+            // Aufräumen von toten Wracks
+            for(let i = wrecks.length - 1; i >= 0; i--) {
+                if(wrecks[i].life <= 0) {
+                    scene.remove(wrecks[i].mesh);
+                    wrecks.splice(i, 1);
+                }
+            }
+        }
+
+        function playShipExplosion(pos, type = 'plane', velocity = new THREE.Vector3()) {
             if (typeof playSkyExplosion === 'function') playSkyExplosion(pos, false);
 
             // Mega-Explosions-Licht
-            const light = new THREE.PointLight(0xffaa00, 150, 600);
+            const light = new THREE.PointLight(0xffaa00, 250, 800);
             light.position.copy(pos);
             scene.add(light);
 
             let lightFrame = 0;
             const animateExplosionLight = () => {
                 lightFrame++;
-                light.intensity *= 0.9;
-                if (lightFrame > 30) {
+                light.intensity *= 0.85;
+                if (lightFrame > 40) {
                     scene.remove(light);
                     light.dispose();
                 } else {
@@ -1692,15 +2094,15 @@
             animateExplosionLight();
 
             // Viel mehr Funken für das "deutliche" Zerplatzen
-            for (let i = 0; i < 80; i++) {
+            for (let i = 0; i < 120; i++) {
                 const sp = getSpark();
                 if (sp) {
                     sp.mesh.position.copy(pos);
                     const isWhite = Math.random() > 0.8;
                     sp.mesh.material.color.setHex(isWhite ? 0xffffff : (Math.random() > 0.5 ? 0xffaa00 : 0xff4400));
-                    sp.vel.set((Math.random() - 0.5) * 15.0, (Math.random() - 0.5) * 15.0, (Math.random() - 0.5) * 15.0);
-                    sp.life = 50 + Math.random() * 40;
-                    sp.mesh.scale.set(3, 3, 3);
+                    sp.vel.set((Math.random() - 0.5) * 20.0, (Math.random() - 0.5) * 20.0, (Math.random() - 0.5) * 20.0);
+                    sp.life = 60 + Math.random() * 60;
+                    sp.mesh.scale.set(4, 4, 4);
                 }
             }
 
@@ -1715,6 +2117,8 @@
                     sp.mesh.scale.set(6, 6, 6);
                 }
             }
+
+            spawnWreck(pos, velocity, type);
         }
 
         function createMiniExplosion(pos, color = 0x00f0ff) {
@@ -1968,6 +2372,23 @@
         const ufoData = createUfoPrototype();
         const ufoPrototype = ufoData.group;
 
+        function showVictory() {
+            const overlay = document.getElementById('victory-overlay');
+            const statsEl = document.getElementById('victory-stats');
+            if (overlay) overlay.style.display = 'flex';
+            if (statsEl) statsEl.innerText = `UFOs ELIMINATED: ${ufoKills}`;
+            isVictory = true;
+        }
+
+        document.getElementById('continue-btn').addEventListener('click', () => {
+            document.getElementById('victory-overlay').style.display = 'none';
+            isVictory = false;
+            isEndlessMode = true;
+            currentWave++;
+            waveKills = 0;
+            enemiesRequiredForNextWave = 5 + Math.floor(currentWave * 3.5);
+        });
+
         function showGameOver() {
             const overlay = document.getElementById('game-over-overlay');
             const finalScoreEl = document.getElementById('final-score');
@@ -2000,7 +2421,20 @@
         document.getElementById('restart-btn').addEventListener('click', () => {
             armorHealth = 100;
             ufoKills = 0;
+            currentWave = 1;
+            waveKills = 0;
+            enemiesRequiredForNextWave = 5 + Math.floor(currentWave * 3.5);
+            isBossWave = false;
+            isEndlessMode = false;
+            if (mothership) {
+                scene.remove(mothership);
+                mothership = null;
+            }
             document.getElementById('score-display').innerText = `UFOs DOWN: 0`;
+            document.getElementById('wave-display').innerText = `WAVE 1`;
+            document.getElementById('boss-health-container').style.display = 'none';
+            document.getElementById('mission-objective').style.display = 'none';
+
             isGameOver = false;
             speed = 0;
             document.getElementById('game-over-overlay').style.display = 'none';
@@ -2379,7 +2813,7 @@
         document.addEventListener('pointerlockchange', () => { isPointerLocked = (document.pointerLockElement === canvas); });
 
         window.addEventListener('mousemove', (e) => {
-            if (isPointerLocked) {
+            if (isPointerLocked && !isGameOver && !isVictory) {
                 if (isInsideTank) {
                     if (activeWeapon === 1) {
                         targetYaw -= e.movementX * CONFIG.mouseSensitivity;
@@ -2401,6 +2835,7 @@
             isFPSMode = !isFPSMode;
             document.getElementById('hud').style.display = isFPSMode ? 'block' : 'none';
             document.getElementById('crosshair').style.display = isFPSMode ? 'none' : 'block';
+            playSwitchClick();
         }
 
         function switchWeapon(index) {
@@ -2419,12 +2854,12 @@
                 playerAvatar.position.copy(playerPos);
                 playerAvatar.visible = true;
                 isInsideTank = false;
-                document.getElementById('info').innerText = "AUSGESTIEGEN | WASD / Stick: Laufen | F / B: EINSTEIGEN";
+                document.getElementById('info').innerText = "DISMOUNTED | WASD: Walk | F: ENTER TANK";
             } else {
                 if (playerPos.distanceTo(gepardGroup.position) < 6.0) {
                     isInsideTank = true;
                     playerAvatar.visible = false;
-                    document.getElementById('info').innerText = "KLICKEN ZUM AKTIVIEREN | WASD / Stick: Fahren | F / B: AUSSTEIGEN";
+                    document.getElementById('info').innerText = "CLICK TO ACTIVATE | WASD: Drive | F: EXIT TANK";
                 }
             }
         }
@@ -2436,6 +2871,8 @@
             if (k === '1') switchWeapon(1);
             if (k === '2') switchWeapon(2);
             if (k === 'f') toggleMountVehicle();
+            if (k === 'p') { waveKills = enemiesRequiredForNextWave; } // Skip to next wave
+            if (k === 'o') { currentWave += 9; waveKills = enemiesRequiredForNextWave; } // Skip 10 waves
         });
 
         window.addEventListener('keyup', (e) => { 
@@ -2459,13 +2896,18 @@
 
             const statusEl = document.getElementById('controller-status');
             if (!gp) {
-                statusEl.textContent = "🎮 CONTROLLER: NICHT VERBUNDEN";
+                statusEl.textContent = "🎮 CONTROLLER: DISCONNECTED";
                 statusEl.style.color = "#888888";
                 isGamepadShooting = false;
                 return;
             }
 
-            statusEl.textContent = `🎮 CONTROLLER: ${gp.id.substring(0, 18)}... OK`;
+            if (isGameOver || isVictory) {
+                isGamepadShooting = false;
+                return;
+            }
+
+            statusEl.textContent = `🎮 CONTROLLER: ${gp.id.substring(0, 18)}... ONLINE`;
             statusEl.style.color = "#30d060";
             if (!audioCtx) initContinuousAudio();
 
@@ -2521,7 +2963,7 @@
         }
 
         function shoot() {
-            if (!isInsideTank) return;
+            if (!isInsideTank || isGameOver || isVictory) return;
             const now = performance.now();
 
             lockQuality = Math.max(0.2, lockQuality - (activeWeapon === 1 ? 0.08 : 0.015));
@@ -2553,7 +2995,7 @@
                         b.mesh.scale.set(0.1, 2.5, 0.1);
                         b.mesh.material.color.set(0x00ffff);
                         b.velocity.copy(dir).multiplyScalar(bulletSpeed);
-                        b.life = 100;
+                        b.life = 250; // Increased life for longer range (1750 units)
                         bullets.push(b);
                     }
                 });
@@ -2594,7 +3036,7 @@
                     b.mesh.scale.set(0.03 * bulletScale, 1.4 * bulletScale, 0.03 * bulletScale);
                     b.mesh.material.color.set(bulletColor);
                     b.velocity.copy(dir).multiplyScalar(10.0);
-                    b.life = 75;
+                    b.life = 170; // Range: 1700 units
                     bullets.push(b);
                 }
 
@@ -2649,8 +3091,10 @@
             requestAnimationFrame(animate);
 
             try {
+                updateWaveSystem();
                 if (typeof updateSkyBattle === 'function') {
                     updateSkyBattle();
+                    updateWrecks();
                 }
             } catch (e) {
                 console.warn("SkyBattle error:", e);
@@ -2763,21 +3207,20 @@
 
             if (isInsideTank && typeof gepardGroup !== 'undefined' && gepardGroup) {
                 const prevSpeed = speed;
-                if (keys.w) speed = Math.min(speed + CONFIG.acceleration, CONFIG.maxSpeed);
-                if (keys.s) speed = Math.max(speed - CONFIG.acceleration, -CONFIG.maxSpeed * 0.6);
+                turnVelocity = 0;
+
+                if (!isGameOver && !isVictory) {
+                    if (keys.w) speed = Math.min(speed + CONFIG.acceleration, CONFIG.maxSpeed);
+                    if (keys.s) speed = Math.max(speed - CONFIG.acceleration, -CONFIG.maxSpeed * 0.6);
+                    if (keys.a) { gepardGroup.rotation.y += CONFIG.turnSpeed; turnVelocity = CONFIG.turnSpeed; }
+                    if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
+                }
 
                 // NaN-Schutz für Speed
                 if (isNaN(speed)) speed = 0;
                 speed *= CONFIG.friction;
 
                 const accelerationDelta = speed - prevSpeed;
-                turnVelocity = 0;
-                if (keys.a) { gepardGroup.rotation.y += CONFIG.turnSpeed; turnVelocity = CONFIG.turnSpeed; }
-                if (keys.d) { gepardGroup.rotation.y -= CONFIG.turnSpeed; turnVelocity = -CONFIG.turnSpeed; }
-
-                // NaN-Schutz für Rotation
-                if (isNaN(gepardGroup.rotation.y)) gepardGroup.rotation.y = 0;
-
                 gepardGroup.translateZ(-speed);
                 spawnTrackDust();
 
@@ -2889,13 +3332,23 @@
             // 3. MG-Hitze & Geschwindigkeit
             const heatBar = document.getElementById('heat-bar');
             const heatWrap = document.getElementById('heat-gauge-wrap');
+            const heatWarning = document.getElementById('overheat-warning');
+
             if (activeWeapon === 2) {
                 heatWrap.style.display = 'block';
                 heatBar.style.width = (mgHeat * 100) + '%';
-                if (mgHeat > 0.8) heatBar.style.background = '#ff0000';
-                else heatBar.style.background = '#ff3300';
+                if (mgHeat > 0.75) {
+                    heatBar.style.background = '#ff0000';
+                    heatWarning.style.display = 'block';
+                    if (Math.random() > 0.9) heatWarning.style.opacity = '0.5';
+                    else heatWarning.style.opacity = '1';
+                } else {
+                    heatBar.style.background = '#ff3300';
+                    heatWarning.style.display = 'none';
+                }
             } else {
                 heatWrap.style.display = 'none';
+                heatWarning.style.display = 'none';
             }
 
             const speedKmh = Math.abs(speed * 120).toFixed(1);
@@ -2926,6 +3379,25 @@
                     radarBlip.style.top = `${bz}px`;
                 } else {
                     radarBlip.style.display = 'none';
+                }
+            }
+
+            // Mothership Radar Blip
+            if (isBossWave && mothership) {
+                const mRel = mothership.position.clone().sub(gepardGroup.position);
+                const mAngle = -gepardGroup.rotation.y;
+                const mrx = mRel.x * Math.cos(mAngle) - mRel.z * Math.sin(mAngle);
+                const mrz = mRel.x * Math.sin(mAngle) + mRel.z * Math.cos(mAngle);
+
+                const mBlip = radarBlipPool[blipIdx++];
+                if (mBlip) {
+                    mBlip.style.display = 'block';
+                    mBlip.style.background = '#ff0055';
+                    mBlip.style.width = '8px';
+                    mBlip.style.height = '8px';
+                    mBlip.style.boxShadow = '0 0 10px #ff0055';
+                    mBlip.style.left = (60 + (mrx / 2000) * 55) + 'px';
+                    mBlip.style.top = (60 + (mrz / 2000) * 55) + 'px';
                 }
             }
 
@@ -2977,8 +3449,16 @@
                 armorStat.innerText = displayHealth + "%" + (armorHealth < 20 ? " CRIT" : "");
                 armorBar.style.width = armorHealth + "%";
                 armorBar.style.backgroundColor = armorHealth < 25 ? "#ff0000" : "#ff00aa";
+
+                if (armorHealth < 30) {
+                    document.body.classList.add('low-health');
+                } else {
+                    document.body.classList.remove('low-health');
+                }
             } else {
+                systemStatus.classList.remove('low-health');
                 systemStatus.classList.remove('glitch-text');
+                document.body.classList.remove('low-health');
                 armorStat.innerText = Math.floor(armorHealth) + "%";
                 armorBar.style.width = armorHealth + "%";
                 armorBar.style.backgroundColor = "#00f0ff";
@@ -2986,6 +3466,8 @@
 
             const dbgHealth = document.getElementById('debug-health');
             if (dbgHealth) dbgHealth.innerText = Math.floor(armorHealth);
+            const dbgDiff = document.getElementById('debug-diff');
+            if (dbgDiff) dbgDiff.innerText = difficultyFactor.toFixed(2);
 
             // --- HUD GLITCH & SHAKE ---
             const uiWep = document.getElementById('weapon-ui');
@@ -3039,6 +3521,51 @@
             // Hitmarker an die gleiche Position binden
             hitmarkerEl.style.left = `${crossX}px`;
             hitmarkerEl.style.top = `${crossY}px`;
+
+            // Target Lock Logic
+            let isTargetLocked = false;
+            const screenCenter = new THREE.Vector2(crossX, crossY);
+
+            // Check Sky Ships for lock
+            for (let s of skyShips) {
+                const sPos = s.position.clone().project(camera);
+                const sx = (sPos.x * 0.5 + 0.5) * window.innerWidth;
+                const sy = (-(sPos.y * 0.5) + 0.5) * window.innerHeight;
+                const distToCenter = Math.sqrt(Math.pow(sx - crossX, 2) + Math.pow(sy - crossY, 2));
+
+                if (distToCenter < 40 && sPos.z < 1) {
+                    isTargetLocked = true;
+                    break;
+                }
+            }
+
+            if (enemyOrb) {
+                const oPos = enemyOrb.position.clone().project(camera);
+                const ox = (oPos.x * 0.5 + 0.5) * window.innerWidth;
+                const oy = (-(oPos.y * 0.5) + 0.5) * window.innerHeight;
+                const distToCenter = Math.sqrt(Math.pow(ox - crossX, 2) + Math.pow(oy - crossY, 2));
+                if (distToCenter < 50 && oPos.z < 1) isTargetLocked = true;
+            }
+
+            if (isTargetLocked) {
+                document.body.classList.add('locked');
+                if (Math.random() > 0.9 && audioCtx) {
+                    // Lock-on beep
+                    const now = audioCtx.currentTime;
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(1200, now);
+                    g.gain.setValueAtTime(0.05, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.start(now);
+                    o.stop(now + 0.05);
+                }
+            } else {
+                document.body.classList.remove('locked');
+            }
 
             const lockBar = document.getElementById('lock-bar');
             lockBar.style.width = `${lockQuality * 100}%`;
@@ -3098,10 +3625,12 @@
             } else if (typeof playerAvatar !== 'undefined' && playerAvatar) {
                 const walkSpeed = 0.15;
                 const moveDir = new THREE.Vector3();
-                if (keys.w) moveDir.z -= 1;
-                if (keys.s) moveDir.z += 1;
-                if (keys.a) moveDir.x -= 1;
-                if (keys.d) moveDir.x += 1;
+                if (!isGameOver && !isVictory) {
+                    if (keys.w) moveDir.z -= 1;
+                    if (keys.s) moveDir.z += 1;
+                    if (keys.a) moveDir.x -= 1;
+                    if (keys.d) moveDir.x += 1;
+                }
                 if (moveDir.length() > 0) {
                     moveDir.normalize();
                     moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerYaw);
@@ -3205,7 +3734,8 @@
 
                 const dirToTarget = new THREE.Vector3().subVectors(targetPos, enemyOrb.position).normalize();
                 const evasion = new THREE.Vector3(-dirToTarget.z, 0, dirToTarget.x).normalize().multiplyScalar(Math.sin(orbTime * 3) * 0.8);
-                enemyOrb.position.add(dirToTarget.multiplyScalar(orbSpeed)).add(evasion);
+                const currentOrbSpeed = orbSpeed * Math.min(2.5, 1.0 + (difficultyFactor - 1) * 0.4);
+                enemyOrb.position.add(dirToTarget.multiplyScalar(currentOrbSpeed)).add(evasion);
                 enemyOrb.rotation.y += 0.03;
 
                 if (audioCtx && enemyAudioOsc) {
@@ -3271,12 +3801,36 @@
                             s.velocity.set((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 2);
 
                             ufoKills++;
+                            waveKills++;
                             document.getElementById('score-display').innerText = `UFOs DOWN: ${ufoKills}`;
                             b.active = false;
                             b.mesh.visible = false;
                             bullets.splice(i, 1);
                             bulletRemoved = true;
                             break;
+                        }
+                    }
+                    if (bulletRemoved) continue;
+
+                    // 4. Check Mothership Parts
+                    if (isBossWave && mothership) {
+                        for (let p of mothershipParts) {
+                            if (p.type === 'turret' && p.health > 0) {
+                                const worldPos = new THREE.Vector3().setFromMatrixPosition(p.mesh.matrixWorld);
+                                if (b.mesh.position.distanceTo(worldPos) < 15.0) {
+                                    createHitSparks(b.mesh.position);
+                                    p.health -= activeWeapon === 1 ? 20 : 2.5;
+                                    if (p.health <= 0) {
+                                        playShipExplosion(worldPos, 'turret', new THREE.Vector3(0,-0.5,0));
+                                        p.mesh.visible = false;
+                                    }
+                                    b.active = false;
+                                    b.mesh.visible = false;
+                                    bullets.splice(i, 1);
+                                    bulletRemoved = true;
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -3408,7 +3962,7 @@
             if (composer) composer.setSize(window.innerWidth, window.innerHeight);
         });
 
-        console.log('⚡ Gepard Update – UFO integriert');
+        console.log('⚡ Gepard Unit - Combat Systems Online');
     </script>
 </body>
 </html>

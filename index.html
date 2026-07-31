@@ -138,25 +138,29 @@
 
         #hitmarker {
             position: absolute;
-            width: 20px;
-            height: 20px;
+            width: 30px;
+            height: 30px;
             pointer-events: none;
-            transform: translate(-50%, -50%);
+            transform: translate(-50%, -50%) scale(0.5);
             opacity: 0;
-            transition: opacity 0.05s ease-out;
+            transition: opacity 0.08s ease-out, transform 0.08s cubic-bezier(0.175, 0.885, 0.32, 1.275);
             z-index: 20;
+        }
+        #hitmarker.active {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.2);
         }
         #hitmarker::before, #hitmarker::after {
             content: '';
             position: absolute;
             background: #ff0055;
-            box-shadow: 0 0 8px #ff0055;
+            box-shadow: 0 0 12px #ff0055;
         }
         #hitmarker::before {
-            top: 9px; left: -2px; width: 24px; height: 2px; transform: rotate(45deg);
+            top: 14px; left: -2px; width: 34px; height: 3px; transform: rotate(45deg);
         }
         #hitmarker::after {
-            top: 9px; left: -2px; width: 24px; height: 2px; transform: rotate(-45deg);
+            top: 14px; left: -2px; width: 34px; height: 3px; transform: rotate(-45deg);
         }
 
         #lock-bar-wrap {
@@ -462,6 +466,38 @@
             z-index: 31;
             opacity: 0;
         }
+        #wave-transition {
+            position: absolute;
+            top: 45%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            text-align: center;
+            pointer-events: none;
+            z-index: 100;
+            opacity: 0;
+            transition: opacity 0.5s, transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #wave-transition.active {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+        #wave-transition h2 {
+            font-family: 'Orbitron', monospace;
+            font-size: 72px;
+            color: #00f0ff;
+            margin: 0;
+            text-shadow: 0 0 30px #00f0ff, 0 0 60px rgba(0, 240, 255, 0.5);
+            letter-spacing: 12px;
+        }
+        #wave-transition p {
+            font-family: monospace;
+            font-size: 18px;
+            color: #ff00aa;
+            margin-top: 10px;
+            text-shadow: 0 0 10px #ff00aa;
+            letter-spacing: 4px;
+            text-transform: uppercase;
+        }
     </style>
 </head>
 <body>
@@ -503,6 +539,11 @@
     <div id="boss-health-container">
         <div id="boss-name">MOTHERSHIP "VOID STAR"</div>
         <div id="boss-health-bar"></div>
+    </div>
+
+    <div id="wave-transition">
+        <h2 id="wave-title">WAVE 1</h2>
+        <p id="wave-subtitle">THREAT LEVEL INCREASING</p>
     </div>
 
     <div id="system-status">
@@ -735,6 +776,48 @@
             return group;
         }
 
+        function triggerWaveTransition(wave) {
+            const trans = document.getElementById('wave-transition');
+            const title = document.getElementById('wave-title');
+            const subtitle = document.getElementById('wave-subtitle');
+
+            title.innerText = (isEndlessMode ? "ENDLESS WAVE " : "WAVE ") + wave;
+
+            if (wave % 5 === 0) {
+                subtitle.innerText = "BOSS SIGNATURE DETECTED";
+                subtitle.style.color = "#ff0055";
+                title.style.color = "#ff0055";
+                title.style.textShadow = "0 0 30px #ff0055";
+            } else {
+                subtitle.innerText = "THREAT LEVEL INCREASING";
+                subtitle.style.color = "#ff00aa";
+                title.style.color = "#00f0ff";
+                title.style.textShadow = "0 0 30px #00f0ff";
+            }
+
+            trans.classList.add('active');
+
+            // Audio cue
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                const o = audioCtx.createOscillator();
+                o.type = 'sawtooth';
+                o.frequency.setValueAtTime(40, now);
+                o.frequency.exponentialRampToValueAtTime(120, now + 0.5);
+                const g = audioCtx.createGain();
+                g.gain.setValueAtTime(0.3, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+                o.connect(g);
+                g.connect(audioCtx.destination);
+                o.start(now);
+                o.stop(now + 1.0);
+            }
+
+            setTimeout(() => {
+                trans.classList.remove('active');
+            }, 3000);
+        }
+
         function updateWaveSystem() {
             if (isGameOver || isVictory) return;
 
@@ -792,6 +875,10 @@
                                 // Fire plasma balls
                                 spawnMiniOrbs(worldPos, new THREE.Vector3(0, -0.5, 0), false, 1);
                                 playSkyFire(worldPos, false);
+
+                                // Direct damage test (simulated distance check)
+                                const distToPlayer = worldPos.distanceTo(camera.position);
+                                if (distToPlayer < 50) triggerPlayerTakeHit('plasma');
                             }
                         }
                     } else if (p.type === 'decorative') {
@@ -821,12 +908,14 @@
                         bossUI.style.display = 'none';
                         objectiveEl.innerText = "BOSS DEFEATED - SYSTEMS RESTORED";
                         setTimeout(() => { objectiveEl.style.display = 'none'; }, 4000);
+                        triggerWaveTransition(currentWave);
                     }
                 }
             } else {
                 if (waveKills >= enemiesRequiredForNextWave) {
                     if (currentWave % 5 === 0) {
                         isBossWave = true;
+                        triggerWaveTransition(currentWave); // Show boss warning
                     } else {
                         currentWave++;
                         waveKills = 0;
@@ -839,6 +928,8 @@
                         objectiveEl.style.display = 'block';
                         objectiveEl.innerText = "WAVE COMPLETE - ARMOR REPAIRED";
                         setTimeout(() => { objectiveEl.style.display = 'none'; }, 2500);
+
+                        triggerWaveTransition(currentWave);
                     }
                 }
                 waveEl.innerText = (isEndlessMode ? "ENDLESS WAVE " : "WAVE ") + currentWave;
@@ -1556,10 +1647,34 @@
             o.stop(now + 0.045);
         }
 
-        function triggerPlayerTakeHit() {
+        function triggerPlayerTakeHit(damageType = 'standard') {
             if (isGameOver || isVictory) return;
 
-            armorHealth = Math.max(0, armorHealth - 5 * difficultyFactor);
+            // Damage scaling: 4 base + difficulty, slightly more forgiving early game
+            let baseDmg = (4 + Math.random() * 2) * difficultyFactor;
+
+            // Tiered Rumble Intensity
+            let rumbleWeak = 0.6;
+            let rumbleStrong = 0.6;
+            let rumbleDur = 300;
+            let shake = 4.5;
+
+            if (damageType === 'plasma') {
+                baseDmg *= 1.5;
+                rumbleWeak = 1.0;
+                rumbleStrong = 1.0;
+                rumbleDur = 600;
+                shake = 7.0;
+            } else if (damageType === 'collision') {
+                baseDmg *= 2.0;
+                rumbleWeak = 0.8;
+                rumbleStrong = 1.0;
+                rumbleDur = 400;
+                shake = 6.0;
+            }
+
+            armorHealth = Math.max(0, armorHealth - baseDmg);
+
             if (armorHealth <= 0) {
                 isGameOver = true;
                 showGameOver();
@@ -1570,38 +1685,38 @@
                 if (gp && gp.vibrationActuator) {
                     gp.vibrationActuator.playEffect("dual-rumble", {
                         startDelay: 0,
-                        duration: 500,
-                        weakMagnitude: 1.0,
-                        strongMagnitude: 1.0
+                        duration: rumbleDur,
+                        weakMagnitude: rumbleWeak,
+                        strongMagnitude: rumbleStrong
                     });
                 }
             }
 
-            shakeIntensity = 3.5;
-            targetYaw += (Math.random() - 0.5) * 0.5;
-            targetPitch += (Math.random() - 0.5) * 0.4;
-            recoilPitch += 8.0;
+            shakeIntensity = shake; // Dynamic impact shake
+            targetYaw += (Math.random() - 0.5) * 0.8;
+            targetPitch += (Math.random() - 0.5) * 0.6;
+            recoilPitch += 12.0;
 
             // Warn-Sound bei niedrigem Leben (Hull Breach Warning)
-            if (armorHealth < 30 && audioCtx) {
+            if (armorHealth < 40 && audioCtx) {
                 const now = audioCtx.currentTime;
-                const isCritical = armorHealth < 15;
+                const isCritical = armorHealth < 20;
 
                 // Pulsierender Alarm
                 const count = isCritical ? 3 : 1;
                 for(let i=0; i<count; i++) {
-                    const timeOffset = i * 0.25;
+                    const timeOffset = i * 0.2;
                     const o = audioCtx.createOscillator();
                     const g = audioCtx.createGain();
                     o.type = isCritical ? 'sawtooth' : 'sine';
-                    o.frequency.setValueAtTime(isCritical ? 150 : 1200, now + timeOffset);
-                    o.frequency.exponentialRampToValueAtTime(isCritical ? 300 : 800, now + timeOffset + 0.15);
-                    g.gain.setValueAtTime(isCritical ? 0.4 : 0.3, now + timeOffset);
-                    g.gain.exponentialRampToValueAtTime(0.001, now + timeOffset + 0.2);
+                    o.frequency.setValueAtTime(isCritical ? 120 : 1000, now + timeOffset);
+                    o.frequency.exponentialRampToValueAtTime(isCritical ? 350 : 700, now + timeOffset + 0.1);
+                    g.gain.setValueAtTime(isCritical ? 0.5 : 0.3, now + timeOffset);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + timeOffset + 0.15);
                     o.connect(g);
                     g.connect(audioCtx.destination);
                     o.start(now + timeOffset);
-                    o.stop(now + timeOffset + 0.25);
+                    o.stop(now + timeOffset + 0.2);
                 }
 
                 if (isCritical) {
@@ -1609,104 +1724,102 @@
                     const rumble = audioCtx.createOscillator();
                     const rumbleG = audioCtx.createGain();
                     rumble.type = 'triangle';
-                    rumble.frequency.setValueAtTime(45, now);
-                    rumble.frequency.linearRampToValueAtTime(30, now + 1.5);
-                    rumbleG.gain.setValueAtTime(0.4, now);
-                    rumbleG.gain.linearRampToValueAtTime(0, now + 1.5);
+                    rumble.frequency.setValueAtTime(40, now);
+                    rumble.frequency.linearRampToValueAtTime(25, now + 1.2);
+                    rumbleG.gain.setValueAtTime(0.5, now);
+                    rumbleG.gain.linearRampToValueAtTime(0, now + 1.2);
                     rumble.connect(rumbleG);
                     rumbleG.connect(audioCtx.destination);
                     rumble.start(now);
-                    rumble.stop(now + 1.5);
+                    rumble.stop(now + 1.2);
                 }
             }
 
             // Visual Shrapnel Burst (Debris from hull)
             const hullPos = isInsideTank ? gepardGroup.position.clone().add(new THREE.Vector3(0, 1.5, 0)) : camera.position.clone();
-            for (let i = 0; i < 25; i++) {
+            for (let i = 0; i < 35; i++) { // More shrapnel
                 const sp = getSpark();
                 sp.mesh.position.copy(hullPos);
-                // Dull metallic, glowing orange and dark grey
                 const col = Math.random();
-                sp.mesh.material.color.setHex(col > 0.6 ? 0xff4400 : (col > 0.3 ? 0x888888 : 0x444444));
-                sp.vel.set((Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 4.0, (Math.random() - 0.5) * 4.0);
-                sp.life = 60 + Math.random() * 40;
-                const s = 1.0 + Math.random() * 2.0;
+                sp.mesh.material.color.setHex(col > 0.6 ? 0xff3300 : (col > 0.3 ? 0xaaaaaa : 0x222222));
+                sp.vel.set((Math.random() - 0.5) * 6.0, (Math.random() - 0.5) * 6.0, (Math.random() - 0.5) * 6.0);
+                sp.life = 70 + Math.random() * 50;
+                const s = 1.2 + Math.random() * 3.0;
                 sp.mesh.scale.set(s, s, s);
             }
 
             if (audioCtx) {
                 const now = audioCtx.currentTime;
 
-                // 1. Armor Puncture Spike (The "Piercing" feel)
+                // 1. Armor Puncture Spike
                 const spike = audioCtx.createOscillator();
                 const spikeGain = audioCtx.createGain();
                 spike.type = 'sine';
-                spike.frequency.setValueAtTime(6000, now);
-                spike.frequency.exponentialRampToValueAtTime(2000, now + 0.03);
-                spikeGain.gain.setValueAtTime(0.8, now);
-                spikeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+                spike.frequency.setValueAtTime(7000, now);
+                spike.frequency.exponentialRampToValueAtTime(1500, now + 0.04);
+                spikeGain.gain.setValueAtTime(1.0, now);
+                spikeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
                 spike.connect(spikeGain);
                 spikeGain.connect(audioCtx.destination);
                 spike.start(now);
-                spike.stop(now + 0.04);
+                spike.stop(now + 0.06);
 
-                // 2. Concussive Sub-Boom (The "Thud")
+                // 2. Concussive Sub-Boom
                 const boom = audioCtx.createOscillator();
                 const boomGain = audioCtx.createGain();
                 boom.type = 'sine';
-                boom.frequency.setValueAtTime(80, now);
-                boom.frequency.exponentialRampToValueAtTime(20, now + 0.6);
-                boomGain.gain.setValueAtTime(1.2, now);
-                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+                boom.frequency.setValueAtTime(90, now);
+                boom.frequency.exponentialRampToValueAtTime(10, now + 0.7);
+                boomGain.gain.setValueAtTime(1.5, now);
+                boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
                 boom.connect(boomGain);
                 boomGain.connect(audioCtx.destination);
                 boom.start(now);
-                boom.stop(now + 0.8);
+                boom.stop(now + 0.9);
 
-                // 3. Armor Tearing (Square/Sawtooth mix)
+                // 3. Armor Tearing
                 const tear = audioCtx.createOscillator();
                 const tearGain = audioCtx.createGain();
                 const tearFilter = audioCtx.createBiquadFilter();
                 tear.type = 'sawtooth';
-                tear.frequency.setValueAtTime(400, now);
-                tear.frequency.exponentialRampToValueAtTime(900, now + 0.15);
+                tear.frequency.setValueAtTime(350, now);
+                tear.frequency.exponentialRampToValueAtTime(1200, now + 0.2);
                 tearFilter.type = 'bandpass';
-                tearFilter.frequency.setValueAtTime(2000, now);
-                tearFilter.Q.value = 8;
-                tearGain.gain.setValueAtTime(0.6, now);
-                tearGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                tearFilter.frequency.setValueAtTime(1800, now);
+                tearFilter.Q.value = 10;
+                tearGain.gain.setValueAtTime(0.7, now);
+                tearGain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
                 tear.connect(tearFilter);
                 tearFilter.connect(tearGain);
                 tearGain.connect(audioCtx.destination);
                 tear.start(now);
-                tear.stop(now + 0.3);
+                tear.stop(now + 0.4);
 
-                // 4. Inharmonic Hull Resonance (Dissonant Metallic Ring)
-                // Using non-integer ratios for metallic character
-                [185.3, 311.7, 466.2, 831.4].forEach(freq => {
+                // 4. Inharmonic Hull Resonance
+                [172.4, 298.1, 455.0, 812.5].forEach(freq => {
                     const ring = audioCtx.createOscillator();
                     const ringGain = audioCtx.createGain();
                     ring.type = 'triangle';
                     ring.frequency.setValueAtTime(freq, now);
-                    ringGain.gain.setValueAtTime(0.12, now);
-                    ringGain.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+                    ringGain.gain.setValueAtTime(0.15, now);
+                    ringGain.gain.exponentialRampToValueAtTime(0.001, now + 3.0);
                     ring.connect(ringGain);
                     ringGain.connect(audioCtx.destination);
                     ring.start(now);
-                    ring.stop(now + 2.5);
+                    ring.stop(now + 3.0);
                 });
 
-                // 5. High-Velocity Shrapnel (Pings & Ricochets)
-                for (let i = 0; i < 15; i++) {
-                    const sDelay = Math.random() * 0.3;
+                // 5. High-Velocity Shrapnel
+                for (let i = 0; i < 20; i++) {
+                    const sDelay = Math.random() * 0.4;
                     const shrap = audioCtx.createOscillator();
                     const shrapG = audioCtx.createGain();
                     shrap.type = 'square';
-                    shrap.frequency.setValueAtTime(4000 + Math.random() * 5000, now + sDelay);
-                    shrap.frequency.exponentialRampToValueAtTime(800, now + sDelay + 0.08);
+                    shrap.frequency.setValueAtTime(3500 + Math.random() * 6000, now + sDelay);
+                    shrap.frequency.exponentialRampToValueAtTime(600, now + sDelay + 0.1);
                     shrapG.gain.setValueAtTime(0, now);
-                    shrapG.gain.setValueAtTime(0.15, now + sDelay);
-                    shrapG.gain.exponentialRampToValueAtTime(0.001, now + sDelay + 0.12);
+                    shrapG.gain.setValueAtTime(0.2, now + sDelay);
+                    shrapG.gain.exponentialRampToValueAtTime(0.001, now + sDelay + 0.15);
                     shrap.connect(shrapG);
                     shrapG.connect(audioCtx.destination);
                     shrap.start(now + sDelay);
@@ -1715,20 +1828,20 @@
 
                 // 6. Impact Noise & Debris
                 const noise = audioCtx.createBufferSource();
-                const dur = 1.0;
+                const dur = 1.2;
                 const noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
                 const d = noiseBuf.getChannelData(0);
                 for (let i = 0; i < d.length; i++) {
-                    const env = Math.exp(-i / (audioCtx.sampleRate * 0.15));
+                    const env = Math.exp(-i / (audioCtx.sampleRate * 0.2));
                     d[i] = (Math.random() * 2 - 1) * env;
-                    if (Math.random() > 0.985) d[i] *= 3.5; // Sharp debris peaks
+                    if (Math.random() > 0.98) d[i] *= 4.5;
                 }
                 noise.buffer = noiseBuf;
                 const noiseFilter = audioCtx.createBiquadFilter();
                 noiseFilter.type = 'lowpass';
-                noiseFilter.frequency.setValueAtTime(2500, now);
+                noiseFilter.frequency.setValueAtTime(3000, now);
                 const noiseGain = audioCtx.createGain();
-                noiseGain.gain.setValueAtTime(1.5, now);
+                noiseGain.gain.setValueAtTime(1.8, now);
                 noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
                 noise.connect(noiseFilter);
                 noiseFilter.connect(noiseGain);
@@ -1736,23 +1849,25 @@
                 noise.start(now);
 
                 if (vehicleFilter) {
-                    vehicleFilter.frequency.setValueAtTime(40, now); // Strong concussive muffling
-                    vehicleFilter.frequency.exponentialRampToValueAtTime(isFPSMode ? 850 : 5000, now + 3.5);
+                    vehicleFilter.frequency.setValueAtTime(30, now);
+                    vehicleFilter.frequency.exponentialRampToValueAtTime(isFPSMode ? 850 : 5000, now + 4.5);
                 }
             }
 
-            document.body.style.backgroundColor = '#ff0000';
+            document.body.style.backgroundColor = '#660000';
             const glitchOverlay = document.getElementById('glitch-overlay');
             const warningText = document.getElementById('warning-text');
             glitchOverlay.style.opacity = '1';
+            glitchOverlay.style.filter = 'hue-rotate(' + (Math.random() * 360) + 'deg) contrast(200%)';
             warningText.style.opacity = '1';
 
-            setTimeout(() => { document.body.style.backgroundColor = '#000'; }, 80);
+            setTimeout(() => { document.body.style.backgroundColor = '#000'; }, 100);
             setTimeout(() => { 
-                glitchOverlay.style.opacity = '0.4';
+                glitchOverlay.style.opacity = '0.5';
+                glitchOverlay.style.filter = '';
                 warningText.style.opacity = '0';
-            }, 200);
-            setTimeout(() => { glitchOverlay.style.opacity = '0'; }, 500);
+            }, 250);
+            setTimeout(() => { glitchOverlay.style.opacity = '0'; }, 600);
         }
 
         function playShotSound(type) {
@@ -2750,6 +2865,50 @@
         arch.position.set(0, 10, bD/2 + 80);
         bunkerGroup.add(arch);
 
+        // --- FLAKTUMM IV HEILIGENGEISTFELD (ORIGINALGRÖSSE) ---
+        const flakturmGroup = new THREE.Group();
+        flakturmGroup.position.set(-500, 0, 400);
+        scene.add(flakturmGroup);
+
+        const flakColor = 0x00f0ff;
+        const concColor = 0x080808;
+
+        // Hauptkörper (70.5m x 70.5m x 35m laut historischer Daten)
+        const mainBunkerBody = createGlowComponent(new THREE.BoxGeometry(70.5, 35, 70.5), flakColor, concColor);
+        mainBunkerBody.position.y = 17.5;
+        flakturmGroup.add(mainBunkerBody);
+
+        // Die 4 Ecktürme für die schweren Geschütze (je ca. 15m x 15m, ragen etwas über)
+        const towerOffset = 30.0;
+        const towerH = 39.0;
+        [[-1,-1], [1,-1], [1,1], [-1,1]].forEach(([sx, sz]) => {
+            const tower = createGlowComponent(new THREE.BoxGeometry(16, towerH, 16), flakColor, concColor);
+            tower.position.set(sx * towerOffset, towerH/2, sz * towerOffset);
+            flakturmGroup.add(tower);
+
+            // Flak-Plattformen oben auf den Türmen
+            const platform = createGlowComponent(new THREE.CylinderGeometry(8, 8.5, 3, 16), flakColor, 0x111111);
+            platform.position.set(sx * towerOffset, towerH + 1.5, sz * towerOffset);
+            flakturmGroup.add(platform);
+
+            // Repräsentative Flak-Läufe (Originale 12.8cm Flak-Zwilling Attrappen)
+            const flakBase = createGlowComponent(new THREE.BoxGeometry(4, 3, 4), flakColor, 0x000000);
+            flakBase.position.set(sx * towerOffset, towerH + 3.5, sz * towerOffset);
+            flakturmGroup.add(flakBase);
+
+            for(let i=0; i<2; i++) {
+                const barrel = createGlowComponent(new THREE.CylinderGeometry(0.4, 0.4, 12, 8), flakColor, 0x000000);
+                barrel.rotation.x = -Math.PI / 4;
+                barrel.position.set(sx * towerOffset + (i === 0 ? -0.8 : 0.8), towerH + 7.5, sz * towerOffset - 3.5);
+                flakturmGroup.add(barrel);
+            }
+        });
+
+        // Massive Eingangstore
+        const gate = createGlowComponent(new THREE.BoxGeometry(8, 12, 1), flakColor, 0x001122);
+        gate.position.set(0, 6, 35.5);
+        flakturmGroup.add(gate);
+
         function initGroundDetails() {
             const groundDetails = new THREE.Group();
             scene.add(groundDetails);
@@ -3070,8 +3229,9 @@
         }
 
         function createHitSparks(pos) {
-            document.getElementById('hitmarker').style.opacity = '1';
-            setTimeout(() => { document.getElementById('hitmarker').style.opacity = '0'; }, 50);
+            const hitmarker = document.getElementById('hitmarker');
+            hitmarker.classList.add('active');
+            setTimeout(() => { hitmarker.classList.remove('active'); }, 120);
             playHitRumble();
 
             for (let i = 0; i < 12; i++) {
@@ -3430,6 +3590,11 @@
             const armorBar = document.getElementById('bar-armor');
             const systemStatus = document.getElementById('system-status');
 
+            // Emergency Repair Logic: Slower repair at very low health to allow "clutch" survival
+            if (!isGameOver && armorHealth < 30) {
+                armorHealth = Math.min(100, armorHealth + 0.015);
+            }
+
             // Fluktuierende Systemwerte
             const tStatus = Date.now() * 0.001;
             const reactorVal = 98 + Math.sin(tStatus * 0.5) * 2;
@@ -3443,14 +3608,14 @@
             document.getElementById('stat-fcs').innerText = Math.floor(fcsVal) + "%";
             document.getElementById('bar-fcs').style.width = fcsVal + "%";
 
-            if (shakeIntensity > 0.5 || armorHealth < 30) {
+            if (shakeIntensity > 0.5 || armorHealth < 40) { // Warning threshold adjusted to 40
                 systemStatus.classList.add('glitch-text');
-                const displayHealth = armorHealth < 30 && Math.random() > 0.7 ? Math.floor(Math.random() * 100) : Math.floor(armorHealth);
+                const displayHealth = (armorHealth < 25 && Math.random() > 0.7) ? Math.floor(Math.random() * 100) : Math.floor(armorHealth);
                 armorStat.innerText = displayHealth + "%" + (armorHealth < 20 ? " CRIT" : "");
                 armorBar.style.width = armorHealth + "%";
                 armorBar.style.backgroundColor = armorHealth < 25 ? "#ff0000" : "#ff00aa";
 
-                if (armorHealth < 30) {
+                if (armorHealth < 40) {
                     document.body.classList.add('low-health');
                 } else {
                     document.body.classList.remove('low-health');
